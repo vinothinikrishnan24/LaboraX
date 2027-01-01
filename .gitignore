@@ -1,0 +1,55 @@
+# Python virtual environment & bytecode
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment variables & local secrets (keep .env.example tracked)
+backend/.env
+.env
+.env.local
+.env.*.local
+!.env.example
+!backend/.env.example
+
+# Cloud deployment & local databases
+.vercel/
+.render/
+*.db
+*.sqlite*
+
+# Generated test reports (keep testing/ scripts & manual sheets tracked)
+testing/reports/
+
+# Node.js / Capacitor dependencies
+node_modules/
+npm-debug.log*
+
+# Android / Gradle build outputs & local SDK config
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/captures/
+android/.idea/
+*.iml
+*.keystore
+*.jks
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak

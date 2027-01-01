@@ -235,3 +235,34 @@ def test_non_finite_json_inputs_return_422(
     assert "detail" in body
     assert isinstance(body["detail"], list)
     assert len(body["detail"]) >= 1
+
+
+@pytest.mark.parametrize(
+    ("origin", "expected_allowed"),
+    [
+        ("https://laborax-xi.vercel.app", True),
+        ("https://laborax-git-main-vinothinikrishnan24.vercel.app", True),
+        ("https://laborax-73vbdn5ta-vinothinikrishnan24.vercel.app", True),
+        ("https://evil.example.com", False),
+        ("https://laborax-evil.vercel.app", False),
+        ("http://laborax-xi.vercel.app", False),
+    ],
+)
+def test_cors_allows_only_laborax_vercel_origins(
+    client: TestClient, origin: str, expected_allowed: bool
+) -> None:
+    """Verify strict CORS regex allows LaboraX Vercel HTTPS URLs and blocks others."""
+    resp = client.options(
+        "/api/calculate/molarity",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    allow_origin = resp.headers.get("access-control-allow-origin")
+    if expected_allowed:
+        assert resp.status_code == 200
+        assert allow_origin == origin
+    else:
+        assert allow_origin is None

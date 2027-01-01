@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import mimetypes
+import os
 from pathlib import Path
 from typing import Any
 
@@ -59,9 +60,18 @@ def _sanitize_validation_value(value: Any) -> Any:
     return str(value)
 
 
+DEFAULT_CORS_ORIGIN_REGEX = (
+    r"^https://(laborax-xi|laborax(-[a-z0-9]+)*-vinothinikrishnan24)\.vercel\.app$"
+)
+
+
 def create_app() -> FastAPI:
     """Create and configure the LaboraX FastAPI application."""
     cfg = get_settings()
+    raw_regex = os.getenv("CORS_ORIGIN_REGEX")
+    cors_origin_regex = (
+        DEFAULT_CORS_ORIGIN_REGEX if raw_regex is None else (raw_regex.strip() or None)
+    )
 
     app = FastAPI(
         title=cfg.app_name,
@@ -72,6 +82,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
+        allow_origin_regex=cors_origin_regex,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],

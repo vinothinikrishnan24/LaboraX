@@ -336,6 +336,35 @@ export function updateSettings(payload) {
   return request('/api/settings', { method: 'PUT', body: payload });
 }
 
+/* ---- AI Lab Assistant (/api/ai/*) ---- */
+export function getAiStatus() {
+  return request('/api/ai/status', { timeoutMs: getDefaultTimeoutMs(getApiBaseUrl(), 2500) });
+}
+
+export function aiParse(query) {
+  return request('/api/ai/parse', { method: 'POST', body: { query }, timeoutMs: getDefaultTimeoutMs(getApiBaseUrl(), 6000) });
+}
+
+export function aiChat(payload) {
+  return request('/api/ai/chat', { method: 'POST', body: payload, timeoutMs: 16000 });
+}
+
+export function aiExplainReagent(payload) {
+  return request('/api/ai/explain-reagent', { method: 'POST', body: payload, timeoutMs: getDefaultTimeoutMs(getApiBaseUrl(), 6000) });
+}
+
+export function aiProtocol(payload) {
+  return request('/api/ai/protocol', { method: 'POST', body: payload, timeoutMs: getDefaultTimeoutMs(getApiBaseUrl(), 6000) });
+}
+
+export function aiEstimateFormula(formula) {
+  return request('/api/ai/estimate-formula', { method: 'POST', body: { formula }, timeoutMs: getDefaultTimeoutMs(getApiBaseUrl(), 6000) });
+}
+
+export function aiInsights(entries) {
+  return request('/api/ai/insights', { method: 'POST', body: { entries }, timeoutMs: getDefaultTimeoutMs(getApiBaseUrl(), 6000) });
+}
+
 export const api = {
   detectDefaultBaseUrl,
   getApiBaseUrl,
@@ -364,6 +393,13 @@ export const api = {
   deleteTemplate,
   getSettings,
   updateSettings,
+  getAiStatus,
+  aiParse,
+  aiChat,
+  aiExplainReagent,
+  aiProtocol,
+  aiEstimateFormula,
+  aiInsights,
 };
 
 export default api;

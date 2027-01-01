@@ -41,6 +41,9 @@ const ICON_PATHS = {
   download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 20h16"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   shield: '<path d="M12 3 4 6.5V12c0 5 3.4 8.2 8 9 4.6-.8 8-4 8-9V6.5L12 3Z"/><path d="m9 12 2 2 4-4"/>',
+  sparkles: '<path d="M12 3 13.8 8.2 19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/><path d="M19 3v3"/><path d="M20.5 4.5h-3"/><path d="M5 17v3"/><path d="M6.5 18.5h-3"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  'clipboard-list': '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9Z"/><path d="M9 11h6"/><path d="M9 15h6"/><path d="M9 19h4"/>',
 };
 
 export function icon(name, options = {}) {

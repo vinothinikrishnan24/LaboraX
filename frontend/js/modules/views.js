@@ -32,6 +32,7 @@ const NAV_ITEMS = [
   { key: 'database', label: 'Chemical Database', mobileLabel: 'Database', route: '#/database', icon: 'database' },
   { key: 'history', label: 'History', mobileLabel: 'History', route: '#/history', icon: 'history' },
   { key: 'templates', label: 'Saved Templates', mobileLabel: 'Templates', route: '#/templates', icon: 'bookmark', desktopOnly: true },
+  { key: 'ai', label: 'AI Assistant', mobileLabel: 'AI Lab', route: '#/ai', icon: 'sparkles', desktopOnly: true },
   { key: 'profile', label: 'Profile & Settings', mobileLabel: 'Profile', route: '#/profile', icon: 'user', mobileOnly: true },
 ];
 
@@ -115,6 +116,13 @@ export function getPageMeta(routeName, state, param) {
         title: 'Saved Templates',
         subtitle: 'Reusable stock recipes and quick scientific reference scales',
         activeNav: 'templates',
+        backRoute: null,
+      };
+    case 'ai':
+      return {
+        title: 'AI Lab Assistant',
+        subtitle: 'Natural-language solver, n-factor safety, bench SOPs & formula MW estimator',
+        activeNav: 'ai',
         backRoute: null,
       };
     case 'profile':
@@ -226,6 +234,10 @@ export function renderAppShell(routeName, state, param) {
             <div id="global-search-dropdown" class="search-dropdown" hidden></div>
           </div>
 
+          <a href="#/ai" class="btn-icon is-bordered mobile-only" aria-label="Open AI Lab Assistant" title="AI Lab Assistant">
+            ${icon('sparkles', { size: 17 })}
+          </a>
+
           <a href="#/profile" class="profile-chip" aria-label="Open Profile & Settings">
             <span class="profile-avatar" aria-hidden="true">${escapeHtml(initials)}</span>
             <span class="profile-info">
@@ -281,6 +293,8 @@ export function renderPageContent(routeName, state, param) {
       return renderHistoryView(state);
     case 'templates':
       return renderTemplatesView(state);
+    case 'ai':
+      return renderAiView(state);
     case 'profile':
       return renderProfileView(state);
     default:
@@ -313,6 +327,27 @@ function renderHomeView(state) {
           <input type="search" id="home-search-input" placeholder="Try &quot;NaCl&quot;, &quot;87-51-4&quot;, &quot;Molarity&quot;, or &quot;H2SO4&quot;…" autocomplete="off" />
         </label>
         <div id="home-search-dropdown" class="search-dropdown" hidden></div>
+      </div>
+    </section>
+
+    <section class="ai-prompt-card" aria-label="LaboraX AI Lab Assistant">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <strong style="display:inline-flex; align-items:center; gap:7px; font-size:0.98rem;">
+          ${icon('sparkles', { size: 17 })} Ask LaboraX AI
+        </strong>
+        ${renderAiStatusBadge(state.aiStatus)}
+      </div>
+      <form id="home-ai-form" class="ai-prompt-form" novalidate>
+        <input class="input ai-prompt-input" id="home-ai-input" type="text" maxlength="1000" placeholder="e.g., Make 250 mL of 0.1 M NaCl or Prepare 500 mL 0.5 N H2SO4" />
+        <div class="ai-prompt-actions">
+          <button type="submit" class="btn btn-primary">${icon('sparkles', { size: 15 })} Solve</button>
+          <a href="#/ai" class="btn btn-outline">Open AI Lab</a>
+        </div>
+      </form>
+      <div class="ai-chip-row">
+        <button type="button" class="ai-chip" data-action="home-ai-chip" data-query="Make 250 mL of 0.1 M NaCl">Make 250 mL of 0.1 M NaCl</button>
+        <button type="button" class="ai-chip" data-action="home-ai-chip" data-query="Prepare 500 mL 0.5 N H2SO4">Prepare 500 mL 0.5 N H₂SO₄</button>
+        <button type="button" class="ai-chip" data-action="home-ai-chip" data-query="Difference between molarity and normality?">Molarity vs Normality?</button>
       </div>
     </section>
 
@@ -717,6 +752,11 @@ function renderNormalityView(state) {
           <div class="btn-row">
             <button type="submit" class="btn btn-primary">${icon('sigma', { size: 16 })} Calculate Normality Mass</button>
             <button type="button" class="btn btn-outline" data-action="reset-calc" data-calc="normality">${icon('refresh', { size: 15 })} Reset</button>
+          </div>
+          <div class="ai-inline-bar">
+            <button type="button" class="btn-ai" data-action="ai-explain-normality">
+              ${icon('sparkles', { size: 15 })} AI Explain n-Factor &amp; Safety
+            </button>
           </div>
         </form>
       </section>
@@ -1155,6 +1195,7 @@ function renderResultsView(state) {
           <button type="button" class="btn btn-soft" data-action="copy-result" data-calc="active">${icon('copy', { size: 16 })} Copy Results</button>
           <button type="button" class="btn btn-outline" data-action="save-result" data-calc="active">${icon('bookmark', { size: 16 })} Save Calculation</button>
           <button type="button" class="btn btn-primary" data-action="export-pdf" data-calc="active">${icon('pdf', { size: 16 })} Export as PDF</button>
+          <button type="button" class="btn-ai" data-action="ai-generate-sop" data-calc="active">${icon('clipboard-list', { size: 15 })} Generate Bench SOP</button>
           <a href="${calcTypeRoute(r.calc_type)}" class="btn btn-outline">${icon('refresh', { size: 15 })} Calculate Again</a>
         </div>
       </section>
@@ -1373,6 +1414,9 @@ function renderChemicalDetailView(state, id) {
           <button type="button" class="btn btn-soft" data-action="use-chem" data-id="${escapeHtml(chem.id)}" data-target="normality">
             ${icon('sigma', { size: 16 })} Use in Normality Calculator
           </button>
+          <button type="button" class="btn-ai" data-action="ai-explain-chemical" data-id="${escapeHtml(chem.id)}">
+            ${icon('sparkles', { size: 15 })} AI Safety &amp; n-Factor
+          </button>
         </div>
       </section>
 
@@ -1446,6 +1490,9 @@ function renderHistoryView(state) {
           ${icon('search', { size: 16 })}
           <input type="search" id="history-search-input" value="${escapeHtml(state.filters.historySearch)}" placeholder="Filter history by chemical, title, or notes…" />
         </label>
+        <button type="button" class="btn-ai" data-action="ai-history-insights">
+          ${icon('sparkles', { size: 15 })} AI Insights
+        </button>
         <button type="button" class="btn btn-danger-soft" data-action="confirm-clear-history"${state.history.length ? '' : ' disabled'}>
           ${icon('trash', { size: 16 })} Delete History
         </button>
@@ -1812,6 +1859,203 @@ export function renderSearchDropdownHtml(query) {
              .join('')}`
         : ''
     }
+  `;
+}
+
+export function renderAiStatusBadge(aiStatus) {
+  const mode = aiStatus?.mode || 'offline';
+  if (mode === 'gemini') {
+    return `<span class="ai-badge ai-badge-gemini">${icon('sparkles', { size: 13 })} AI: Gemini 2.5 Flash</span>`;
+  }
+  if (mode === 'demo') {
+    return `<span class="ai-badge ai-badge-demo">${icon('sparkles', { size: 13 })} AI: Built-in Demo</span>`;
+  }
+  return `<span class="ai-badge ai-badge-offline">${icon('wifi-off', { size: 13 })} AI: Offline</span>`;
+}
+
+export function renderParsedProblemCard(parsed) {
+  if (!parsed || !parsed.parsed || !parsed.result) return '';
+  const r = parsed.result;
+  let mainValue = '';
+  if (parsed.calc_type === 'molarity' || parsed.calc_type === 'normality') {
+    mainValue = `${formatMassG(r.mass_g)} g (${formatMassMg(r.mass_mg)} mg)`;
+  } else if (parsed.calc_type === 'mass') {
+    mainValue = `${formatConversionValue(r.g)} g · ${formatConversionValue(r.mg)} mg`;
+  } else {
+    mainValue = `${formatConversionValue(r.mL)} mL · ${formatConversionValue(r.L)} L`;
+  }
+  return `
+    <div class="ai-parsed-card">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+        <span class="badge badge-verified">${icon('check-circle', { size: 12 })} Exact Deterministic Result</span>
+        <span class="badge badge-muted">${escapeHtml(calcTypeLabel(parsed.calc_type))}</span>
+      </div>
+      <div class="mono" style="font-size:1.18rem; font-weight:700; color:var(--primary-soft-text); margin-bottom:6px;">${escapeHtml(mainValue)}</div>
+      <p style="font-size:0.84rem; color:var(--text-secondary); margin:0 0 10px;">${escapeHtml(parsed.explanation)}</p>
+      <button type="button" class="btn btn-primary btn-sm" data-action="ai-open-parsed">
+        ${icon('arrow-right', { size: 14 })} Open in Calculator
+      </button>
+    </div>
+  `;
+}
+
+export function renderFormulaResultHtml(data) {
+  if (!data) return '';
+  const chips = (data.elements || [])
+    .map(
+      (el) =>
+        `<span class="ai-element-chip">${escapeHtml(el.symbol)} × ${escapeHtml(el.count)} = ${escapeHtml(formatFixedTrim(el.subtotal, 4))}</span>`
+    )
+    .join('');
+  return `
+    <div class="ai-formula-result">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <div>
+          <span style="font-size:0.78rem; color:var(--text-muted); display:block;">Estimated IUPAC Molecular Weight</span>
+          <strong class="mono" style="font-size:1.45rem; color:var(--primary-soft-text);">${escapeHtml(formatFixedTrim(data.molecular_weight, 4))} g/mol</strong>
+        </div>
+        <div style="text-align:right;">
+          <span class="mono" style="font-size:1.05rem; font-weight:700; display:block;">${escapeHtml(data.formula_display)}</span>
+          <span class="badge badge-muted">${escapeHtml(data.suggested_category)}</span>
+        </div>
+      </div>
+      <div class="ai-element-chips">${chips}</div>
+      <p class="ai-disclaimer" style="margin-top:10px;">${escapeHtml(data.source_note)}</p>
+    </div>
+  `;
+}
+
+function renderAiView(state) {
+  const tab = state.aiTab || 'chat';
+  const msgs = state.aiChat || [];
+  const messagesHtml = msgs.length
+    ? msgs
+        .map(
+          (m) => `
+        <div class="ai-msg ${m.role === 'user' ? 'ai-msg-user' : 'ai-msg-assistant'}">
+          <div class="ai-msg-meta">
+            <strong>${m.role === 'user' ? 'You' : 'LaboraX AI'}</strong>
+            ${m.role === 'assistant' ? `<span>· ${escapeHtml(m.mode || 'offline')}</span>` : ''}
+          </div>
+          <div class="ai-msg-body">${escapeHtml(m.content)}</div>
+          ${m.parsed_problem && m.parsed_problem.parsed ? renderParsedProblemCard(m.parsed_problem) : ''}
+          ${
+            m.role === 'assistant'
+              ? `<div class="ai-msg-actions">
+                  <button type="button" class="btn btn-outline btn-sm" data-action="ai-copy-msg" data-id="${escapeHtml(m.id)}">${icon('copy', { size: 13 })} Copy</button>
+                </div>`
+              : ''
+          }
+        </div>`
+        )
+        .join('')
+    : `<div class="empty-state" style="padding:26px 14px;">
+        ${icon('sparkles', { size: 28 })}
+        <p style="margin:8px 0 4px;"><strong>Ask LaboraX AI anything about lab calculations.</strong></p>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin:0;">Try a preparation problem like <em>"Make 250 mL of 0.1 M NaCl"</em> — math always runs through verified Decimal calculators.</p>
+      </div>`;
+
+  const chatTabHtml = `
+    <div class="card ai-chat-card">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+        <strong style="font-size:0.96rem;">Context-Aware Lab Chat</strong>
+        <button type="button" class="btn btn-danger-soft btn-sm" data-action="ai-clear-chat"${msgs.length ? '' : ' disabled'}>${icon('trash', { size: 14 })} Clear Chat</button>
+      </div>
+      <div class="ai-chat-messages" id="ai-chat-messages">${messagesHtml}</div>
+      <div class="ai-chip-row">
+        <button type="button" class="ai-chip" data-action="ai-quick-prompt" data-query="Make 250 mL of 0.1 M NaCl">Make 250 mL of 0.1 M NaCl</button>
+        <button type="button" class="ai-chip" data-action="ai-quick-prompt" data-query="Prepare 500 mL 0.5 N H2SO4">500 mL 0.5 N H₂SO₄</button>
+        <button type="button" class="ai-chip" data-action="ai-quick-prompt" data-query="Difference between molarity and normality?">Molarity vs Normality</button>
+        <button type="button" class="ai-chip" data-action="ai-quick-prompt" data-query="How does C1V1 = C2V2 dilution work?">Dilution C₁V₁ = C₂V₂</button>
+      </div>
+      <form id="ai-chat-form" class="ai-composer" novalidate>
+        <textarea class="textarea ai-composer-input" id="ai-chat-input" name="message" rows="2" maxlength="2000" placeholder="Ask a chemistry question or describe a solution to prepare…"></textarea>
+        <button type="submit" class="btn btn-primary">${icon('send', { size: 15 })} Send</button>
+      </form>
+    </div>
+  `;
+
+  const solverTabHtml = `
+    <div class="card">
+      <h2 class="card-title" style="margin-bottom:6px;">Natural-Language Problem Solver</h2>
+      <p style="font-size:0.86rem; color:var(--text-secondary); margin-bottom:14px;">Describe a solution or unit conversion in plain English. LaboraX extracts the reagent &amp; values and runs the exact Decimal calculator.</p>
+      <form id="ai-solver-form" class="ai-prompt-form" novalidate>
+        <input class="input ai-prompt-input" id="ai-solver-input" name="query" type="text" maxlength="1000" placeholder="e.g., Make 250 mL of 0.1 M NaCl" />
+        <button type="submit" class="btn btn-primary">${icon('sparkles', { size: 15 })} Parse &amp; Calculate</button>
+      </form>
+      <div class="ai-chip-row">
+        <button type="button" class="ai-chip" data-action="ai-solver-chip" data-query="Make 250 mL of 0.1 M NaCl">250 mL 0.1 M NaCl</button>
+        <button type="button" class="ai-chip" data-action="ai-solver-chip" data-query="Prepare 500 mL 0.5 N H2SO4">500 mL 0.5 N H₂SO₄</button>
+        <button type="button" class="ai-chip" data-action="ai-solver-chip" data-query="Make 100 mL of 1 mM IAA">100 mL 1 mM IAA</button>
+        <button type="button" class="ai-chip" data-action="ai-solver-chip" data-query="Convert 250 mg to g">Convert 250 mg</button>
+      </div>
+      <div id="ai-solver-output">
+        ${
+          state.aiLastParsed
+            ? state.aiLastParsed.parsed
+              ? renderParsedProblemCard(state.aiLastParsed)
+              : `<div class="callout callout-info" style="margin-top:14px;">${icon('info', { size: 16 })}<span>${escapeHtml(state.aiLastParsed.explanation)}</span></div>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+
+  const formulaTabHtml = `
+    <div class="card">
+      <h2 class="card-title" style="margin-bottom:6px;">Smart Formula MW Estimator</h2>
+      <p style="font-size:0.86rem; color:var(--text-secondary); margin-bottom:14px;">Enter any chemical formula — parentheses like <span class="mono">(NH4)2SO4</span> or <span class="mono">Ca(OH)2</span> and hydrates like <span class="mono">MgSO4·7H2O</span> are supported.</p>
+      <form id="ai-formula-form" class="ai-prompt-form" novalidate>
+        <input class="input mono ai-prompt-input" id="ai-formula-input" name="formula" type="text" maxlength="120" placeholder="e.g., MgSO4·7H2O" />
+        <button type="submit" class="btn btn-primary">${icon('calculator', { size: 15 })} Estimate MW</button>
+      </form>
+      <div class="ai-chip-row">
+        <button type="button" class="ai-chip" data-action="ai-formula-chip" data-formula="MgSO4·7H2O">MgSO₄·7H₂O</button>
+        <button type="button" class="ai-chip" data-action="ai-formula-chip" data-formula="(NH4)2SO4">(NH₄)₂SO₄</button>
+        <button type="button" class="ai-chip" data-action="ai-formula-chip" data-formula="Ca(OH)2">Ca(OH)₂</button>
+        <button type="button" class="ai-chip" data-action="ai-formula-chip" data-formula="C6H12O6">C₆H₁₂O₆</button>
+      </div>
+      <div id="ai-formula-error" class="callout callout-warning" style="display:none; margin-top:12px;"></div>
+      <div id="ai-formula-output">${state.aiLastFormula ? renderFormulaResultHtml(state.aiLastFormula) : ''}</div>
+    </div>
+  `;
+
+  return `
+    <div class="ai-status-bar">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+        ${renderAiStatusBadge(state.aiStatus)}
+        <span class="badge badge-muted">${icon('shield', { size: 12 })} Chat stored locally on this device only</span>
+      </div>
+      <span class="ai-disclaimer">Always verify molecular weights, n-factors &amp; hazards against your reagent bottle SDS.</span>
+    </div>
+
+    <div class="ai-tabs" role="tablist" aria-label="AI Lab tools">
+      <button type="button" class="ai-tab${tab === 'chat' ? ' active' : ''}" data-action="ai-tab" data-tab="chat">${icon('sparkles', { size: 15 })} Lab Chat</button>
+      <button type="button" class="ai-tab${tab === 'solver' ? ' active' : ''}" data-action="ai-tab" data-tab="solver">${icon('calculator', { size: 15 })} Problem Solver</button>
+      <button type="button" class="ai-tab${tab === 'formula' ? ' active' : ''}" data-action="ai-tab" data-tab="formula">${icon('flask', { size: 15 })} Formula MW</button>
+    </div>
+
+    <div class="ai-layout">
+      <div>${tab === 'solver' ? solverTabHtml : tab === 'formula' ? formulaTabHtml : chatTabHtml}</div>
+
+      <aside class="card" style="display:flex; flex-direction:column; gap:10px;">
+        <h3 class="card-title">Quick AI Actions</h3>
+        <p style="font-size:0.82rem; color:var(--text-secondary); margin:0;">One-click helpers powered by your active workspace calculation and saved history.</p>
+        <button type="button" class="btn-ai btn-block" data-action="ai-generate-sop" data-calc="active">
+          ${icon('clipboard-list', { size: 15 })} Generate Bench SOP
+        </button>
+        <button type="button" class="btn-ai btn-block" data-action="ai-explain-normality">
+          ${icon('shield', { size: 15 })} Explain n-Factor &amp; Safety
+        </button>
+        <button type="button" class="btn-ai btn-block" data-action="ai-history-insights">
+          ${icon('history', { size: 15 })} Analyze History Insights
+        </button>
+        <div class="callout callout-info" style="margin-top:6px;">
+          ${icon('info', { size: 15 })}
+          <span style="font-size:0.79rem;">Zero hallucinated math: LaboraX runs all masses &amp; MWs through deterministic Decimal / IUPAC engines. Add <code>GEMINI_API_KEY</code> in Render to enable Gemini 2.5 Flash prose replies.</span>
+        </div>
+      </aside>
+    </div>
   `;
 }
 

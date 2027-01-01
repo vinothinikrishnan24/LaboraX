@@ -23,6 +23,13 @@ import {
   applyChemicalToCalculator,
   loadInputsIntoCalculator,
   refreshBackendStatus,
+  runAiParse,
+  runAiChat,
+  runAiExplainReagent,
+  runAiProtocol,
+  runAiEstimateFormula,
+  runAiInsights,
+  clearAiChat,
 } from './modules/store.js';
 import {
   renderAppShell,
@@ -32,11 +39,13 @@ import {
   renderTemplatesListHtml,
   renderInlineResultPanel,
   renderStepsBlock,
+  renderFormulaResultHtml,
+  renderParsedProblemCard,
   filterChemicals,
   filterHistory,
 } from './modules/views.js';
 import { buildCopyText, getNFactorHint, formatFixedTrim } from './modules/math.js';
-import { exportCalculationPdf } from './modules/pdf.js';
+import { exportCalculationPdf, exportProtocolPdf } from './modules/pdf.js';
 import { icon } from './modules/icons.js';
 import {
   escapeHtml,
@@ -68,6 +77,7 @@ function parseRoute() {
     'chemical',
     'history',
     'templates',
+    'ai',
     'profile',
   ]);
   if (!allowed.has(name)) return { name: 'home', param: null };
@@ -235,13 +245,17 @@ function openAddChemicalModal() {
         <div class="form-row-2">
           <div class="form-group">
             <label class="form-label" for="cc-formula">Molecular Formula *</label>
-            <input class="input mono" id="cc-formula" name="formula" type="text" placeholder="e.g., C8H18N2O4S" required />
+            <div style="display:flex; gap:6px;">
+              <input class="input mono" id="cc-formula" name="formula" type="text" placeholder="e.g., C8H18N2O4S" required />
+              <button type="button" class="btn-ai" data-action="cc-estimate-formula" title="Estimate MW from Formula" style="white-space:nowrap;">${icon('sparkles', { size: 14 })} Est. MW</button>
+            </div>
           </div>
           <div class="form-group">
             <label class="form-label" for="cc-cas">CAS Number</label>
             <input class="input mono" id="cc-cas" name="cas_number" type="text" placeholder="e.g., 7365-45-9" />
           </div>
         </div>
+        <div id="cc-formula-preview" style="display:none; margin-bottom:10px;"></div>
         <div class="form-row-3">
           <div class="form-group">
             <label class="form-label" for="cc-mw">Molecular Weight *</label>
@@ -598,6 +612,206 @@ document.addEventListener('click', async (event) => {
       showToast('Backend unreachable — offline mode active');
     }
     render();
+    return;
+  }
+
+  /* ---- AI Lab Assistant Actions ---- */
+  if (action === 'ai-tab') {
+    state.aiTab = target.dataset.tab || 'chat';
+    render();
+    return;
+  }
+
+  if (action === 'home-ai-chip') {
+    const q = target.dataset.query || '';
+    state.aiTab = 'chat';
+    navigate('#/ai');
+    if (q) {
+      await runAiChat(q);
+      render();
+      scrollAiChatBottom();
+    }
+    return;
+  }
+
+  if (action === 'ai-quick-prompt') {
+    const q = target.dataset.query || '';
+    if (q) {
+      await runAiChat(q);
+      render();
+      scrollAiChatBottom();
+    }
+    return;
+  }
+
+  if (action === 'ai-solver-chip') {
+    const q = target.dataset.query || '';
+    const input = document.getElementById('ai-solver-input');
+    if (input) input.value = q;
+    if (q) {
+      const parsed = await runAiParse(q);
+      const out = document.getElementById('ai-solver-output');
+      if (out) {
+        out.innerHTML = parsed.parsed
+          ? renderParsedProblemCard(parsed)
+          : `<div class="callout callout-info" style="margin-top:14px;">${icon('info', { size: 16 })}<span>${escapeHtml(parsed.explanation)}</span></div>`;
+      }
+    }
+    return;
+  }
+
+  if (action === 'ai-formula-chip') {
+    const f = target.dataset.formula || '';
+    const input = document.getElementById('ai-formula-input');
+    if (input) input.value = f;
+    await handleFormulaEstimate(f, 'ai-formula-output', 'ai-formula-error');
+    return;
+  }
+
+  if (action === 'ai-open-parsed') {
+    const parsed = state.aiLastParsed;
+    if (parsed && parsed.parsed && parsed.inputs) {
+      loadInputsIntoCalculator(parsed.calc_type, parsed.inputs);
+      showToast(`Loaded into ${parsed.calc_type} calculator`);
+      navigate(calcTypeRoute(parsed.calc_type));
+    }
+    return;
+  }
+
+  if (action === 'ai-copy-msg') {
+    const msg = (state.aiChat || []).find((m) => String(m.id) === String(target.dataset.id));
+    if (msg) {
+      const ok = await copyToClipboard(msg.content);
+      showToast(ok ? 'AI reply copied' : 'Could not copy reply', ok ? 'success' : 'error');
+    }
+    return;
+  }
+
+  if (action === 'ai-clear-chat') {
+    openModal({
+      title: 'Clear AI Chat History?',
+      bodyHtml: `<p style="color:var(--text-secondary); margin:0;">Clear all <strong>${(state.aiChat || []).length}</strong> local AI chat messages from this device?</p>`,
+      footerHtml: `
+        <button type="button" class="btn btn-outline" data-action="close-modal">Cancel</button>
+        <button type="button" class="btn btn-danger-soft" data-action="ai-clear-chat-yes">${icon('trash', { size: 15 })} Clear Chat</button>
+      `,
+    });
+    return;
+  }
+
+  if (action === 'ai-clear-chat-yes') {
+    clearAiChat();
+    closeModal();
+    showToast('AI chat cleared');
+    render();
+    return;
+  }
+
+  if (action === 'ai-explain-normality') {
+    const d = state.drafts.normality;
+    const chem = d.chemical_id ? getChemicalById(d.chemical_id) : null;
+    const info = await runAiExplainReagent({
+      name: d.chemical_name || 'Reagent',
+      formula: d.molecular_formula || '',
+      molecular_weight: chem ? Number(chem.original_molecular_weight ?? chem.molecular_weight) : (Number(d.molecular_weight) || null),
+      n_factor: chem && chem.original_n_factor != null ? Number(chem.original_n_factor) : (Number(d.n_factor) || null),
+      override_mw: Number(d.molecular_weight) || null,
+      override_n_factor: Number(d.n_factor) || null,
+      calc_type: 'normality',
+    });
+    openAiExplainModal(info);
+    return;
+  }
+
+  if (action === 'ai-explain-chemical') {
+    const chem = getChemicalById(target.dataset.id);
+    if (chem) {
+      const info = await runAiExplainReagent({
+        name: chem.name,
+        formula: chem.formula_display || chem.formula,
+        molecular_weight: Number(chem.original_molecular_weight ?? chem.molecular_weight),
+        n_factor: chem.original_n_factor != null ? Number(chem.original_n_factor) : (chem.n_factor != null ? Number(chem.n_factor) : null),
+        override_mw: chem.has_override ? Number(chem.molecular_weight) : null,
+        override_n_factor: chem.has_override && chem.n_factor != null ? Number(chem.n_factor) : null,
+        calc_type: 'chemical',
+      });
+      openAiExplainModal(info);
+    }
+    return;
+  }
+
+  if (action === 'ai-generate-sop') {
+    const result = getResultForAction(target.dataset.calc || 'active');
+    if (!result) {
+      showToast('Run a calculation first to generate an SOP.', 'error');
+      return;
+    }
+    const sop = await runAiProtocol(result);
+    state._activeSop = sop;
+    openAiSopModal(sop);
+    return;
+  }
+
+  if (action === 'ai-sop-copy') {
+    const sop = state._activeSop;
+    if (sop) {
+      const txt = [
+        sop.title,
+        `Objective: ${sop.objective}`,
+        `Reagents: ${sop.reagents_summary}`,
+        '',
+        'Glassware & Equipment:',
+        ...(sop.glassware || []).map((g) => `- ${g}`),
+        '',
+        'Procedure:',
+        ...(sop.steps || []).map((s, i) => `${i + 1}. ${s}`),
+        '',
+        'Safety & SDS Notes:',
+        ...(sop.safety_notes || []).map((s) => `- ${s}`),
+        '',
+        'Storage:',
+        ...(sop.storage_notes || []).map((s) => `- ${s}`),
+        '',
+        sop.disclaimer || '',
+      ].join('\n');
+      const ok = await copyToClipboard(txt);
+      showToast(ok ? 'Bench SOP copied to clipboard' : 'Could not copy SOP', ok ? 'success' : 'error');
+    }
+    return;
+  }
+
+  if (action === 'ai-sop-print') {
+    if (state._activeSop) {
+      closeModal();
+      exportProtocolPdf(state._activeSop, state.settings);
+    }
+    return;
+  }
+
+  if (action === 'ai-history-insights') {
+    const insights = await runAiInsights();
+    openAiInsightsModal(insights);
+    return;
+  }
+
+  if (action === 'cc-estimate-formula') {
+    const formulaVal = document.getElementById('cc-formula')?.value || '';
+    const preview = document.getElementById('cc-formula-preview');
+    try {
+      showInlineError('add-chem-error', '');
+      const data = await runAiEstimateFormula(formulaVal);
+      const mwInput = document.getElementById('cc-mw');
+      const catInput = document.getElementById('cc-cat');
+      if (mwInput) mwInput.value = String(data.molecular_weight);
+      if (catInput && data.suggested_category) catInput.value = data.suggested_category;
+      if (preview) {
+        preview.style.display = 'block';
+        preview.innerHTML = renderFormulaResultHtml(data);
+      }
+      showToast(`Estimated MW: ${data.molecular_weight} g/mol`);
+    } catch (err) {
+      showInlineError('add-chem-error', err.message || 'Could not parse formula.');
+    }
   }
 });
 
@@ -808,8 +1022,185 @@ document.addEventListener('submit', async (event) => {
     state.drafts.normality.volume_unit = defaultVolumeUnit;
     showToast(synced ? 'Settings saved & synced to MySQL' : 'Settings saved locally');
     render();
+    return;
+  }
+
+  /* ---- AI Form Submits ---- */
+  if (form.id === 'home-ai-form') {
+    event.preventDefault();
+    const q = String(document.getElementById('home-ai-input')?.value || '').trim();
+    if (!q) {
+      navigate('#/ai');
+      return;
+    }
+    state.aiTab = 'chat';
+    navigate('#/ai');
+    await runAiChat(q);
+    render();
+    scrollAiChatBottom();
+    return;
+  }
+
+  if (form.id === 'ai-chat-form') {
+    event.preventDefault();
+    const input = document.getElementById('ai-chat-input');
+    const msg = String(input?.value || '').trim();
+    if (!msg) return;
+    if (input) input.value = '';
+    await runAiChat(msg);
+    render();
+    scrollAiChatBottom();
+    return;
+  }
+
+  if (form.id === 'ai-solver-form') {
+    event.preventDefault();
+    const q = String(document.getElementById('ai-solver-input')?.value || '').trim();
+    if (!q) return;
+    const parsed = await runAiParse(q);
+    const out = document.getElementById('ai-solver-output');
+    if (out) {
+      out.innerHTML = parsed.parsed
+        ? renderParsedProblemCard(parsed)
+        : `<div class="callout callout-info" style="margin-top:14px;">${icon('info', { size: 16 })}<span>${escapeHtml(parsed.explanation)}</span></div>`;
+    }
+    return;
+  }
+
+  if (form.id === 'ai-formula-form') {
+    event.preventDefault();
+    const f = String(document.getElementById('ai-formula-input')?.value || '').trim();
+    await handleFormulaEstimate(f, 'ai-formula-output', 'ai-formula-error');
   }
 });
+
+function scrollAiChatBottom() {
+  const el = document.getElementById('ai-chat-messages');
+  if (el) el.scrollTop = el.scrollHeight;
+}
+
+async function handleFormulaEstimate(formula, outId, errId) {
+  const out = document.getElementById(outId);
+  try {
+    showInlineError(errId, '');
+    const data = await runAiEstimateFormula(formula);
+    if (out) out.innerHTML = renderFormulaResultHtml(data);
+  } catch (err) {
+    if (out) out.innerHTML = '';
+    showInlineError(errId, err.message || 'Invalid chemical formula.');
+  }
+}
+
+function openAiExplainModal(info) {
+  const safetyHtml = (info.safety_notes || [])
+    .map((s) => `<li>${escapeHtml(s)}</li>`)
+    .join('');
+  openModal({
+    title: `AI Explanation — ${info.reagent}`,
+    bodyHtml: `
+      <div class="ai-sop-doc">
+        <div class="callout callout-info">
+          ${icon('sparkles', { size: 16 })}
+          <span>${escapeHtml(info.stoichiometry_explanation)}</span>
+        </div>
+        ${
+          info.override_warning
+            ? `<div class="callout callout-warning">${icon('warning', { size: 16 })}<span><strong>Override Warning:</strong> ${escapeHtml(info.override_warning)}</span></div>`
+            : ''
+        }
+        <div class="ai-sop-section">
+          <h4>Safety &amp; Handling Notes</h4>
+          <ul class="ai-sop-list">${safetyHtml}</ul>
+        </div>
+        <p class="ai-disclaimer">${escapeHtml(info.disclaimer)}</p>
+      </div>
+    `,
+    footerHtml: `<button type="button" class="btn btn-primary" data-action="close-modal">Got it</button>`,
+  });
+}
+
+function openAiSopModal(sop) {
+  const listHtml = (arr, ordered = false) =>
+    (arr || [])
+      .map((item, idx) => `<li>${ordered ? `<strong>${idx + 1}.</strong> ` : ''}${escapeHtml(item)}</li>`)
+      .join('');
+  openModal({
+    title: sop.title || 'Bench SOP',
+    size: 'modal-lg',
+    bodyHtml: `
+      <div class="ai-sop-doc">
+        <p style="margin:0; font-size:0.9rem;"><strong>Objective:</strong> ${escapeHtml(sop.objective)}</p>
+        <p style="margin:0; font-size:0.88rem; color:var(--text-secondary);"><strong>Reagents &amp; Mass:</strong> ${escapeHtml(sop.reagents_summary)}</p>
+        <div class="ai-sop-grid">
+          <div class="ai-sop-section">
+            <h4>Glassware &amp; Equipment</h4>
+            <ul class="ai-sop-list">${listHtml(sop.glassware)}</ul>
+          </div>
+          <div class="ai-sop-section">
+            <h4>Storage &amp; Labeling</h4>
+            <ul class="ai-sop-list">${listHtml(sop.storage_notes)}</ul>
+          </div>
+        </div>
+        <div class="ai-sop-section">
+          <h4>Step-by-Step Procedure</h4>
+          <ul class="ai-sop-list" style="list-style:none; padding-left:0;">${listHtml(sop.steps, true)}</ul>
+        </div>
+        <div class="callout callout-warning">
+          ${icon('warning', { size: 16 })}
+          <div>
+            <strong>Safety &amp; SDS Notes</strong>
+            <ul class="ai-sop-list" style="margin-top:4px; color:inherit;">${listHtml(sop.safety_notes)}</ul>
+          </div>
+        </div>
+        <p class="ai-disclaimer">${escapeHtml(sop.disclaimer)}</p>
+      </div>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" data-action="ai-sop-copy">${icon('copy', { size: 15 })} Copy SOP</button>
+      <button type="button" class="btn btn-primary" data-action="ai-sop-print">${icon('pdf', { size: 15 })} Print / Save PDF</button>
+    `,
+  });
+}
+
+function openAiInsightsModal(ins) {
+  const byType = ins.by_type || {};
+  const flagsHtml = (ins.warnings || []).length
+    ? ins.warnings
+        .map(
+          (w) => `
+        <div class="ai-flag-item ${w.level === 'warning' ? 'ai-flag-warning' : 'ai-flag-info'}">
+          <strong>${escapeHtml(w.title)}</strong>
+          <div style="margin-top:2px;">${escapeHtml(w.detail)}</div>
+        </div>`
+        )
+        .join('')
+    : `<div class="ai-flag-item ai-flag-info">No concentration, volume, or micro-weighing anomalies flagged in your recent history.</div>`;
+  const suggHtml = (ins.suggested_templates || [])
+    .map((s) => `<li>${escapeHtml(s)}</li>`)
+    .join('');
+  openModal({
+    title: 'AI History & Experiment Insights',
+    bodyHtml: `
+      <div class="ai-sop-doc">
+        <p style="margin:0; font-size:0.9rem;">${escapeHtml(ins.summary)}</p>
+        <div class="ai-insights-grid">
+          <div class="ai-insight-stat"><div class="mono" style="font-size:1.4rem; font-weight:700;">${escapeHtml(ins.total_calculations)}</div><div style="font-size:0.78rem; color:var(--text-muted);">Total Runs</div></div>
+          <div class="ai-insight-stat"><div class="mono" style="font-size:1.4rem; font-weight:700;">${escapeHtml(byType.molarity || 0)}</div><div style="font-size:0.78rem; color:var(--text-muted);">Molarity</div></div>
+          <div class="ai-insight-stat"><div class="mono" style="font-size:1.4rem; font-weight:700;">${escapeHtml(byType.normality || 0)}</div><div style="font-size:0.78rem; color:var(--text-muted);">Normality</div></div>
+        </div>
+        <div class="ai-sop-section">
+          <h4>Flags &amp; Lab Safety Reminders</h4>
+          <div class="ai-flag-list">${flagsHtml}</div>
+        </div>
+        <div class="ai-sop-section">
+          <h4>Suggested Templates</h4>
+          <ul class="ai-sop-list">${suggHtml}</ul>
+        </div>
+      </div>
+    `,
+    footerHtml: `<button type="button" class="btn btn-primary" data-action="close-modal">Close</button>`,
+  });
+}
 
 /* ---- Global live input handlers ---- */
 document.addEventListener('input', (event) => {

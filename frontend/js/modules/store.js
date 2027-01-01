@@ -8,6 +8,14 @@
 
 import api from '../api.js';
 import { calcMolarity, calcNormality, calcMass, calcVolume, formatMassG, formatMassMg, formatVolumeValue, formatConversionValue } from './math.js';
+import {
+  parseFormulaMW,
+  parseLabProblem,
+  explainReagentOffline,
+  generateProtocolOffline,
+  generateInsightsOffline,
+  chatOffline,
+} from './ai.js';
 import { safeId, toSubscriptFormula, normalizeVolumeUnit, normalizeMassUnit, volumeUnitDisplay, massUnitDisplay } from './utils.js';
 
 const STORAGE_KEYS = {
@@ -17,6 +25,7 @@ const STORAGE_KEYS = {
   templates: 'laborax_templates',
   recentCalculators: 'laborax_recent_calculators',
   settings: 'laborax_settings',
+  aiChat: 'laborax_ai_chat',
 };
 
 const EMERGENCY_CHEMICALS = [
@@ -352,6 +361,17 @@ export const state = {
     templateSearch: '',
   },
   connection: api.getConnectionState(),
+  // AI Lab Assistant state (chat stays strictly in device localStorage, never shared DB!)
+  aiStatus: {
+    mode: 'offline',
+    model: 'laborax-offline-v1',
+    gemini_configured: false,
+    rate_limit_per_min: 30,
+  },
+  aiTab: 'chat',
+  aiChat: [],
+  aiLastParsed: null,
+  aiLastFormula: null,
 };
 
 function notify() {
@@ -546,9 +566,11 @@ export async function initStore() {
     writeStorage(STORAGE_KEYS.favoriteIds, state.favoriteIds);
   }
 
-  // 4. Recent calculators
+  // 4. Recent calculators & device-local AI chat history
   const savedRecent = readStorage(STORAGE_KEYS.recentCalculators, null);
   state.recentCalculators = Array.isArray(savedRecent) && savedRecent.length ? savedRecent : DEFAULT_RECENT;
+  const savedAiChat = readStorage(STORAGE_KEYS.aiChat, []);
+  state.aiChat = Array.isArray(savedAiChat) ? savedAiChat.slice(-40) : [];
 
   // 5. History & Templates (seed only on first load when key absent)
   if (hasStorageKey(STORAGE_KEYS.templates)) {
@@ -596,11 +618,151 @@ export async function initStore() {
 export async function refreshBackendStatus({ syncData = true } = {}) {
   const conn = await api.checkConnection();
   state.connection = conn;
+  if (conn.apiConnected) {
+    await refreshAiStatus();
+  } else {
+    state.aiStatus = { mode: 'offline', model: 'laborax-offline-v1', gemini_configured: false, rate_limit_per_min: 30 };
+  }
   if (conn.dbConnected && syncData) {
     await syncFromBackend();
   }
   notify();
   return conn;
+}
+
+export async function refreshAiStatus() {
+  const res = await api.getAiStatus();
+  if (res.ok && res.data) {
+    state.aiStatus = res.data;
+  } else {
+    state.aiStatus = { mode: 'offline', model: 'laborax-offline-v1', gemini_configured: false, rate_limit_per_min: 30 };
+  }
+  notify();
+  return state.aiStatus;
+}
+
+export function addAiMessage(msg) {
+  const entry = {
+    id: safeId('aimsg'),
+    role: msg.role === 'user' ? 'user' : 'assistant',
+    content: String(msg.content || ''),
+    mode: msg.mode || state.aiStatus.mode || 'offline',
+    model: msg.model || state.aiStatus.model || 'laborax-offline-v1',
+    parsed_problem: msg.parsed_problem || null,
+    suggestions: Array.isArray(msg.suggestions) ? msg.suggestions : [],
+    created_at: new Date().toISOString(),
+  };
+  state.aiChat = [...state.aiChat, entry].slice(-40);
+  writeStorage(STORAGE_KEYS.aiChat, state.aiChat);
+  notify();
+  return entry;
+}
+
+export function clearAiChat() {
+  state.aiChat = [];
+  state.aiLastParsed = null;
+  writeStorage(STORAGE_KEYS.aiChat, []);
+  notify();
+}
+
+export async function runAiParse(query) {
+  if (state.connection.apiConnected) {
+    const res = await api.aiParse(query);
+    if (res.ok && res.data) {
+      state.aiLastParsed = res.data;
+      notify();
+      return res.data;
+    }
+  }
+  const offline = parseLabProblem(query, getAllChemicals());
+  state.aiLastParsed = offline;
+  notify();
+  return offline;
+}
+
+export async function runAiChat(message) {
+  addAiMessage({ role: 'user', content: message });
+  const historyPayload = state.aiChat.slice(-9, -1).map((m) => ({ role: m.role, content: m.content.slice(0, 1500) }));
+  const context = state.activeResult
+    ? {
+        calc_type: state.activeResult.calc_type,
+        chemical_name: state.activeResult.chemical_name,
+        mass_g: state.activeResult.mass_g,
+        volume_ml: state.activeResult.volume_ml,
+      }
+    : null;
+
+  let replyData = null;
+  if (state.connection.apiConnected) {
+    const res = await api.aiChat({ message, history: historyPayload, context });
+    if (res.ok && res.data) {
+      replyData = res.data;
+    }
+  }
+  if (!replyData) {
+    replyData = chatOffline(message, getAllChemicals(), state.activeResult);
+  }
+  if (replyData.parsed_problem && replyData.parsed_problem.parsed) {
+    state.aiLastParsed = replyData.parsed_problem;
+  }
+  return addAiMessage({
+    role: 'assistant',
+    content: replyData.reply,
+    mode: replyData.mode,
+    model: replyData.model,
+    parsed_problem: replyData.parsed_problem || null,
+    suggestions: replyData.suggestions || [],
+  });
+}
+
+export async function runAiExplainReagent(payload) {
+  if (state.connection.apiConnected) {
+    const res = await api.aiExplainReagent(payload);
+    if (res.ok && res.data) return res.data;
+  }
+  return explainReagentOffline(payload);
+}
+
+export async function runAiProtocol(result) {
+  const payload = {
+    calc_type: result.calc_type,
+    chemical_name: result.chemical_name || '',
+    formula_display: result.molecular_formula || '',
+    inputs: result,
+    result,
+  };
+  if (state.connection.apiConnected) {
+    const res = await api.aiProtocol(payload);
+    if (res.ok && res.data) return res.data;
+  }
+  return generateProtocolOffline(payload);
+}
+
+export async function runAiEstimateFormula(formula) {
+  if (state.connection.apiConnected) {
+    const res = await api.aiEstimateFormula(formula);
+    if (res.ok && res.data) {
+      state.aiLastFormula = res.data;
+      notify();
+      return res.data;
+    }
+    if (res.status === 422 && res.detail) {
+      throw new Error(typeof res.detail === 'string' ? res.detail : 'Invalid chemical formula.');
+    }
+  }
+  const offline = parseFormulaMW(formula);
+  state.aiLastFormula = offline;
+  notify();
+  return offline;
+}
+
+export async function runAiInsights() {
+  const entries = state.history.slice(0, 100);
+  if (state.connection.apiConnected) {
+    const res = await api.aiInsights(entries);
+    if (res.ok && res.data) return res.data;
+  }
+  return generateInsightsOffline(entries);
 }
 
 export async function syncFromBackend() {

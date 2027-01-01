@@ -3065,3 +3065,182 @@ html[data-theme="dark"] .select {
   border-color: var(--info-border);
   color: var(--info-text);
 }
+
+/* ==========================================================================
+   UI/UX Upgrade Polish — Motion, Skeletons, Ctrl+K Palette & Accessibility
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 14px;
+  z-index: 9999;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  background: var(--primary-btn-bg, var(--primary));
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.88rem;
+  box-shadow: var(--shadow-md);
+  transition: top 0.16s var(--ease-out);
+}
+
+.skip-link:focus {
+  top: 14px;
+}
+
+.kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+@keyframes skeletonShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--primary-soft) 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+
+@keyframes viewFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.view-enter {
+  animation: viewFadeIn 0.24s var(--ease-out);
+}
+
+/* Smooth tactile motion on interactive cards and buttons */
+.calc-card,
+.list-row,
+.btn,
+.btn-ai,
+.chip,
+.ai-chip {
+  transition:
+    transform 0.16s var(--ease-out),
+    box-shadow 0.18s var(--ease-out),
+    border-color 0.16s var(--ease-out),
+    background-color 0.16s var(--ease-out),
+    color 0.16s var(--ease-out);
+}
+
+.calc-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--primary-border);
+}
+
+.list-row:hover {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+}
+
+.btn:active:not(:disabled),
+.btn-ai:active:not(:disabled),
+.chip:active,
+.ai-chip:active {
+  transform: scale(0.98);
+}
+
+.btn.is-loading {
+  cursor: wait;
+  opacity: 0.78;
+}
+
+/* Sharper Dark Mode readability & borders */
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .calc-card {
+  border-color: #2B4236;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+  color: #87A092;
+}
+
+/* Ctrl+K Quick Command Palette */
+.cmd-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.cmd-group-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  padding: 4px 8px;
+}
+
+.cmd-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+  transition: background 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+}
+
+.cmd-item:hover,
+.cmd-item:focus-visible {
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+  outline: none;
+}
+
+.cmd-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--primary-soft);
+  color: var(--primary-soft-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-enter,
+  .skeleton {
+    animation: none;
+  }
+  .calc-card:hover,
+  .btn:active:not(:disabled),
+  .btn-ai:active:not(:disabled) {
+    transform: none;
+  }
+}

@@ -229,7 +229,9 @@ export function renderAppShell(routeName, state, param) {
                 id="global-search-input"
                 placeholder="Search calculator or chemical…"
                 autocomplete="off"
+                aria-keyshortcuts="Control+k Meta+k"
               />
+              <kbd class="kbd-hint" aria-hidden="true">Ctrl K</kbd>
             </label>
             <div id="global-search-dropdown" class="search-dropdown" hidden></div>
           </div>
@@ -248,7 +250,7 @@ export function renderAppShell(routeName, state, param) {
         </div>
       </header>
 
-      <main class="content-container" id="page-content">
+      <main class="content-container view-enter" id="page-content" tabindex="-1">
         ${pageBody}
       </main>
     </div>

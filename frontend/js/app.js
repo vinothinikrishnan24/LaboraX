@@ -1044,10 +1044,16 @@ document.addEventListener('submit', async (event) => {
   if (form.id === 'ai-chat-form') {
     event.preventDefault();
     const input = document.getElementById('ai-chat-input');
+    const btn = form.querySelector('button[type="submit"]');
     const msg = String(input?.value || '').trim();
     if (!msg) return;
     if (input) input.value = '';
-    await runAiChat(msg);
+    setBtnLoading(btn, true, 'Thinking…');
+    try {
+      await runAiChat(msg);
+    } finally {
+      setBtnLoading(btn, false);
+    }
     render();
     scrollAiChatBottom();
     return;
@@ -1055,9 +1061,16 @@ document.addEventListener('submit', async (event) => {
 
   if (form.id === 'ai-solver-form') {
     event.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
     const q = String(document.getElementById('ai-solver-input')?.value || '').trim();
     if (!q) return;
-    const parsed = await runAiParse(q);
+    setBtnLoading(btn, true, 'Solving…');
+    let parsed;
+    try {
+      parsed = await runAiParse(q);
+    } finally {
+      setBtnLoading(btn, false);
+    }
     const out = document.getElementById('ai-solver-output');
     if (out) {
       out.innerHTML = parsed.parsed
@@ -1069,10 +1082,122 @@ document.addEventListener('submit', async (event) => {
 
   if (form.id === 'ai-formula-form') {
     event.preventDefault();
+    const btn = form.querySelector('button[type="submit"]');
     const f = String(document.getElementById('ai-formula-input')?.value || '').trim();
-    await handleFormulaEstimate(f, 'ai-formula-output', 'ai-formula-error');
+    setBtnLoading(btn, true, 'Parsing…');
+    try {
+      await handleFormulaEstimate(f, 'ai-formula-output', 'ai-formula-error');
+    } finally {
+      setBtnLoading(btn, false);
+    }
+    return;
+  }
+
+  if (form.id === 'cmd-palette-form') {
+    event.preventDefault();
+    const first = document.querySelector('#cmd-palette-results .cmd-item');
+    if (first) first.click();
   }
 });
+
+function setBtnLoading(btn, loading, label = 'Working…') {
+  if (!btn) return;
+  if (loading) {
+    btn.dataset.origHtml = btn.innerHTML;
+    btn.disabled = true;
+    btn.classList.add('is-loading');
+    btn.textContent = label;
+  } else {
+    btn.disabled = false;
+    btn.classList.remove('is-loading');
+    if (btn.dataset.origHtml) {
+      btn.innerHTML = btn.dataset.origHtml;
+      delete btn.dataset.origHtml;
+    }
+  }
+}
+
+const COMMAND_ROUTES = [
+  { label: 'Home Workbench', sub: 'Quick calculators, AI prompt & favorites', href: '#/home', iconName: 'home' },
+  { label: 'AI Lab Assistant', sub: 'Lab Chat, Problem Solver & Formula MW', href: '#/ai', iconName: 'sparkles' },
+  { label: 'Molarity Calculator', sub: 'Mass = M × V(L) × MW', href: '#/molarity', iconName: 'flask' },
+  { label: 'Normality Calculator', sub: 'Equivalent weight & n-factor', href: '#/normality', iconName: 'sigma' },
+  { label: 'Mass Conversion', sub: 'µg · mg · g · kg', href: '#/mass', iconName: 'scale' },
+  { label: 'Liquid Volume Conversion', sub: 'µL · mL · L', href: '#/volume', iconName: 'droplet' },
+  { label: 'Chemical Database', sub: '36+ verified IUPAC / PubChem reagents', href: '#/database', iconName: 'database' },
+  { label: 'Calculation History', sub: 'Review, reuse, edit & AI insights', href: '#/history', iconName: 'history' },
+  { label: 'Saved Templates', sub: 'Reusable stock & buffer recipes', href: '#/templates', iconName: 'bookmark' },
+  { label: 'Profile & Settings', sub: 'Dark mode, units & API server', href: '#/profile', iconName: 'user' },
+];
+
+function renderCommandPaletteItems(query = '') {
+  const q = String(query || '').trim().toLowerCase();
+  const routes = COMMAND_ROUTES.filter(
+    (item) => !q || `${item.label} ${item.sub}`.toLowerCase().includes(q)
+  ).slice(0, q ? 5 : 6);
+  const chems = getAllChemicals()
+    .filter(
+      (c) =>
+        !q ||
+        [c.name, c.short_name, c.formula, c.formula_display, c.cas_number]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+    )
+    .slice(0, q ? 6 : 4);
+
+  if (!routes.length && !chems.length) {
+    return `<div class="empty-state" style="padding:20px;">No matching tools or reagents for &ldquo;${escapeHtml(query)}&rdquo;.</div>`;
+  }
+
+  return `
+    ${routes.length ? `<div class="cmd-group-label">Navigation &amp; Tools</div>` : ''}
+    ${routes
+      .map(
+        (r) => `
+      <a href="${r.href}" class="cmd-item" data-action="close-modal">
+        <span class="cmd-icon">${icon(r.iconName, { size: 16 })}</span>
+        <span style="flex:1; min-width:0;">
+          <strong style="display:block; font-size:0.9rem;">${escapeHtml(r.label)}</strong>
+          <span style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(r.sub)}</span>
+        </span>
+        ${icon('chevron-right', { size: 14 })}
+      </a>`
+      )
+      .join('')}
+    ${chems.length ? `<div class="cmd-group-label" style="margin-top:8px;">Verified Chemicals</div>` : ''}
+    ${chems
+      .map(
+        (c) => `
+      <a href="#/chemical/${escapeHtml(c.id)}" class="cmd-item" data-action="close-modal">
+        <span class="cmd-icon">${icon('flask', { size: 16 })}</span>
+        <span style="flex:1; min-width:0;">
+          <strong style="display:block; font-size:0.9rem;">${escapeHtml(c.name)}</strong>
+          <span class="mono" style="font-size:0.77rem; color:var(--text-muted);">${escapeHtml(c.formula_display)} · MW ${escapeHtml(formatFixedTrim(c.molecular_weight, 4))}${c.cas_number ? ` · CAS ${escapeHtml(c.cas_number)}` : ''}</span>
+        </span>
+        <span class="badge ${c.is_custom ? 'badge-muted' : 'badge-verified'}">${escapeHtml(c.source_name || 'IUPAC')}</span>
+      </a>`
+      )
+      .join('')}
+  `;
+}
+
+function openCommandPalette() {
+  openModal({
+    title: 'Quick Jump (Ctrl + K)',
+    bodyHtml: `
+      <form id="cmd-palette-form" novalidate>
+        <label class="search-pill" style="width:100%; max-width:none; margin-bottom:12px;">
+          ${icon('search', { size: 16 })}
+          <input type="search" id="cmd-palette-input" placeholder="Jump to calculator, AI Lab, reagent formula, or CAS…" autocomplete="off" />
+        </label>
+        <div id="cmd-palette-results" class="cmd-list">${renderCommandPaletteItems('')}</div>
+      </form>
+    `,
+    footerHtml: `<span style="font-size:0.78rem; color:var(--text-muted); margin-right:auto;">Press <strong>Enter</strong> to open top match · <strong>Esc</strong> to close</span><button type="button" class="btn btn-outline btn-sm" data-action="close-modal">Close</button>`,
+  });
+}
 
 function scrollAiChatBottom() {
   const el = document.getElementById('ai-chat-messages');
@@ -1275,19 +1400,114 @@ document.addEventListener('input', (event) => {
       hintEl.textContent = getNFactorHint(name, formula, nf);
     }
   }
+
+  if (target.id === 'cmd-palette-input') {
+    const box = document.getElementById('cmd-palette-results');
+    if (box) box.innerHTML = renderCommandPaletteItems(target.value);
+    return;
+  }
+
+  // Gentle debounced live auto-calculate on calculator numeric inputs
+  const liveForm = target.closest('#molarity-form, #normality-form, #mass-form, #volume-form');
+  if (liveForm && target.matches('input, select')) {
+    scheduleLiveCalc(liveForm);
+  }
 });
 
-/* ---- Instant Dark Mode toggle ---- */
+let liveCalcTimer = null;
+function scheduleLiveCalc(form) {
+  window.clearTimeout(liveCalcTimer);
+  liveCalcTimer = window.setTimeout(async () => {
+    const fd = new FormData(form);
+    try {
+      if (form.id === 'molarity-form') {
+        const mw = Number(fd.get('molecular_weight'));
+        const m = Number(fd.get('molarity'));
+        const vol = Number(fd.get('volume'));
+        if (!(mw > 0 && m > 0 && vol > 0)) return;
+        const payload = {
+          chemical_name: String(fd.get('chemical_name') || '').trim(),
+          molecular_formula: String(fd.get('molecular_formula') || '').trim(),
+          molecular_weight: String(mw),
+          molarity: String(m),
+          volume: String(vol),
+          volume_unit: normalizeVolumeUnit(fd.get('volume_unit')),
+        };
+        state.drafts.molarity = { ...state.drafts.molarity, ...payload };
+        const result = await runCalculation('molarity', payload);
+        const panel = document.getElementById('molarity-result-panel');
+        const stepsPanel = document.getElementById('molarity-steps-panel');
+        if (panel) panel.innerHTML = renderInlineResultPanel(result, 'molarity');
+        if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+      } else if (form.id === 'normality-form') {
+        const mw = Number(fd.get('molecular_weight'));
+        const n = Number(fd.get('normality'));
+        const nf = Number(fd.get('n_factor'));
+        const vol = Number(fd.get('volume'));
+        if (!(mw > 0 && n > 0 && nf > 0 && vol > 0)) return;
+        const payload = {
+          chemical_name: String(fd.get('chemical_name') || '').trim(),
+          molecular_formula: String(fd.get('molecular_formula') || '').trim(),
+          molecular_weight: String(mw),
+          normality: String(n),
+          n_factor: String(nf),
+          volume: String(vol),
+          volume_unit: normalizeVolumeUnit(fd.get('volume_unit')),
+        };
+        state.drafts.normality = { ...state.drafts.normality, ...payload };
+        const result = await runCalculation('normality', payload);
+        const panel = document.getElementById('normality-result-panel');
+        const stepsPanel = document.getElementById('normality-steps-panel');
+        if (panel) panel.innerHTML = renderInlineResultPanel(result, 'normality');
+        if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+      } else if (form.id === 'mass-form') {
+        const raw = String(fd.get('value') || '').trim();
+        if (raw === '' || Number(raw) < 0 || !Number.isFinite(Number(raw))) return;
+        const payload = { value: raw, unit: normalizeMassUnit(fd.get('unit')) };
+        state.drafts.mass = { ...payload };
+        const result = await runCalculation('mass', payload);
+        const panel = document.getElementById('mass-result-panel');
+        const stepsPanel = document.getElementById('mass-steps-panel');
+        if (panel) panel.innerHTML = renderInlineResultPanel(result, 'mass');
+        if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+      } else if (form.id === 'volume-form') {
+        const raw = String(fd.get('value') || '').trim();
+        if (raw === '' || Number(raw) < 0 || !Number.isFinite(Number(raw))) return;
+        const payload = { value: raw, unit: normalizeVolumeUnit(fd.get('unit')) };
+        state.drafts.volume = { ...payload };
+        const result = await runCalculation('volume', payload);
+        const panel = document.getElementById('volume-result-panel');
+        const stepsPanel = document.getElementById('volume-steps-panel');
+        if (panel) panel.innerHTML = renderInlineResultPanel(result, 'volume');
+        if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+      }
+    } catch {
+      // Softly ignore incomplete live drafts; explicit Submit displays inline errors.
+    }
+  }, 240);
+}
+
+/* ---- Instant Dark Mode toggle & live calc select changes ---- */
 document.addEventListener('change', async (event) => {
   if (event.target.id === 'dark-mode-toggle') {
     const enabled = Boolean(event.target.checked);
     await saveSettings({ darkMode: enabled });
     showToast(enabled ? 'Dark mode enabled' : 'Light mode enabled');
+    return;
+  }
+  const liveForm = event.target.closest('#molarity-form, #normality-form, #mass-form, #volume-form');
+  if (liveForm && event.target.matches('select')) {
+    scheduleLiveCalc(liveForm);
   }
 });
 
-/* ---- Keyboard accessibility ---- */
+/* ---- Keyboard accessibility (Ctrl+K Quick Jump, Esc close) ---- */
 document.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openCommandPalette();
+    return;
+  }
   if (event.key === 'Escape') {
     closeModal();
     closeAllDropdowns();

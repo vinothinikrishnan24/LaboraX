@@ -652,3 +652,27 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   UI/UX Upgrade Responsive Ergonomics
+   ========================================================================== */
+@media (max-width: 1023px) {
+  .kbd-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .ai-prompt-card {
+    padding: 14px;
+  }
+
+  .chip,
+  .ai-chip {
+    min-height: 36px;
+  }
+
+  .bottom-nav-item {
+    min-height: 48px;
+  }
+}

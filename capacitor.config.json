@@ -1,0 +1,8 @@
+{
+  "appId": "com.laborax.app",
+  "appName": "LaboraX",
+  "webDir": "frontend",
+  "server": {
+    "androidScheme": "http"
+  }
+}

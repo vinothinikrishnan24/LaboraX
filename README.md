@@ -7,7 +7,18 @@ LaboraX is an offline-first scientific laboratory problem-solving application bu
 - **Single-user workspace** — opens directly into your lab workbench (no login screen required).
 - **Offline-first calculators** — Molarity, Normality (with `n`-factor & equivalent weight), Mass conversion (`µg`, `mg`, `g`, `kg`), and Liquid Volume conversion (`µL`, `mL`, `L`) run instantaneously in the browser and Android WebView using a bundled verified chemical catalog, even when MySQL or the API server is offline.
 - **Zero frontend frameworks or CDNs** — pure HTML5, CSS3, and ES6+ modules with system fonts and local SVG assets for complete offline reliability.
-- **Database persistence when online** — stores calculation history, saved templates, custom chemicals, favorites, and researcher settings in MySQL 8.x.
+- **Database persistence when online** — stores calculation history, saved templates, custom chemicals, favorites, and researcher settings in MySQL 8.x / TiDB Cloud.
+
+---
+
+## Live Demo & Public URLs
+
+- **Public Web App (Vercel):** https://laborax-xi.vercel.app *(no login required — open to all users)*
+- **API Health Check (Render):** https://laborax-api.onrender.com/api/health
+- **Database Health (TiDB Cloud Starter):** https://laborax-api.onrender.com/api/health/db
+- **Source Code (GitHub):** https://github.com/vinothinikrishnan24/LaboraX
+
+> **Open-source hosting note:** Always share the permanent production URL (`https://laborax-xi.vercel.app`), not one-off Vercel preview hashes (`*-vinothinikrishnan24.vercel.app`). In Vercel, **Deployment Protection / Vercel Authentication** should remain **Disabled** for `laborax` so external visitors never see a `"Log in to Vercel"` screen.
 
 ---
 

@@ -409,3 +409,23 @@ Use **Conventional Commits** with scopes so website, backend, Android, test, and
 | `docs:` | `README.md`, `PRACTICE_GUIDE.md`, setup/troubleshooting updates |
 
 Examples: `feat(frontend): add cloud API config loader`, `chore(deploy): add Render blueprint and Vercel config`, `fix(android): tighten cleartext allowlist`.
+
+---
+
+## AI Lab Assistant (Dual-Mode: Zero-Key Built-in + Optional Gemini 2.5 Flash)
+
+LaboraX includes 6 deterministic-safe AI features accessible from **`#/ai`**, Home, Normality, Chemical Details, Calculation Results, Add Custom Chemical, and History:
+
+1. **Natural-Language Problem Solver** (`/api/ai/parse`) — parses prompts like *"Make 250 mL of 0.1 M NaCl"* and computes exact mass via Decimal calculators.
+2. **Context-Aware Lab Chat** (`/api/ai/chat`) — device-local `localStorage` chat (`laborax_ai_chat`, never stored in the shared public database).
+3. **n-Factor & Reagent Safety Explainer** (`/api/ai/explain-reagent`) — stoichiometry, override warnings, and SDS handling reminders.
+4. **Printable Bench SOP Generator** (`/api/ai/protocol`) — turns any calculation result into a ready-to-print SOP.
+5. **Smart Formula MW Estimator** (`/api/ai/estimate-formula`) — exact IUPAC parser supporting parentheses (`Ca(OH)2`, `(NH4)2SO4`) and hydrates (`MgSO4·7H2O`).
+6. **History & Experiment Insights** (`/api/ai/insights`) — summarizes runs, flags high concentrations / large batches / micro-weigh risks, and suggests templates.
+
+**Security & rate limiting:** Per-IP sliding-window limiter (`AI_RATE_LIMIT_PER_MIN=30`), strict input caps, XSS escaping, and offline fallback (`frontend/js/modules/ai.js`).
+
+**Optional Gemini 2.5 Flash upgrade ($0 free tier):**
+1. Generate a free API key in Google AI Studio.
+2. In **Render Dashboard → `laborax-api` → Environment**, add `GEMINI_API_KEY` *(never paste keys in chat or Git)*.
+3. Save — LaboraX automatically switches from **`AI: Built-in Demo`** to **`AI: Gemini 2.5 Flash`** (with automatic fallback to Built-in Demo on errors/timeouts).

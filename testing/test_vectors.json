@@ -1,0 +1,967 @@
+{
+  "meta": {
+    "application": "LaboraX",
+    "version": "1.0.0",
+    "target_path": "D:\\Lab app\\LaboraX",
+    "seed_chemical_count": 36,
+    "acids_count": 5,
+    "acids_names": [
+      "Sulfuric Acid",
+      "Hydrochloric Acid",
+      "Citric Acid",
+      "Acetic Acid",
+      "Boric Acid"
+    ],
+    "rounding_notes": {
+      "NRM-03": "seed_chemicals.json stores Na2CO3 eq_weight=52.99 (rounded to 2 decimals matching Python round(105.99/2, 2) and unrounded IUPAC 105.988/2=52.994), while exact mathematical MW/n_factor = 105.99/2 = 52.995 g/eq and 0.25 N * 1.0 L * 52.995 = 13.24875 g."
+    }
+  },
+  "smoke": [
+    {
+      "id": "SMK-01",
+      "feature": "API Health Check",
+      "description": "GET /api/health returns exact JSON with HTTP 200 even when MySQL is absent.",
+      "input": {
+        "method": "GET",
+        "path": "/api/health"
+      },
+      "expected": {
+        "http_status": 200,
+        "body": {
+          "status": "ok",
+          "application": "LaboraX"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "SMK-02",
+      "feature": "DB Health Check (Offline)",
+      "description": "GET /api/health/db returns clean HTTP 503 JSON with db_connected=false and zero leaked secrets.",
+      "input": {
+        "method": "GET",
+        "path": "/api/health/db"
+      },
+      "expected": {
+        "http_status": 503,
+        "db_connected": false,
+        "application": "LaboraX",
+        "forbidden_substrings": [
+          "CHANGE_ME_LOCALLY",
+          "mysql+pymysql://",
+          "DB_PASSWORD",
+          "Traceback"
+        ]
+      },
+      "valid": true
+    },
+    {
+      "id": "SMK-03",
+      "feature": "Unknown API Route 404",
+      "description": "GET /api/unknown-route returns JSON 404, not SPA index.html.",
+      "input": {
+        "method": "GET",
+        "path": "/api/unknown-route"
+      },
+      "expected": {
+        "http_status": 404,
+        "content_type_contains": "application/json",
+        "body_has_detail": true
+      },
+      "valid": true
+    },
+    {
+      "id": "SMK-04",
+      "feature": "Core Static Assets & Branding",
+      "description": "Core frontend files serve HTTP 200 with accurate MIME types and zero LabMate strings.",
+      "input": {
+        "method": "GET",
+        "paths": [
+          "/",
+          "/css/style.css",
+          "/css/responsive.css",
+          "/js/app.js",
+          "/assets/data/chemicals.json"
+        ]
+      },
+      "expected": {
+        "http_status": 200,
+        "mime_types": {
+          "/": "text/html",
+          "/css/style.css": "text/css",
+          "/css/responsive.css": "text/css",
+          "/js/app.js": "javascript",
+          "/assets/data/chemicals.json": "application/json"
+        },
+        "forbidden_brand": "LabMate"
+      },
+      "valid": true
+    },
+    {
+      "id": "SMK-05",
+      "feature": "DB Route Offline Handling",
+      "description": "GET /api/chemicals returns clean HTTP 503 offline JSON (never HTTP 500 or raw traceback).",
+      "input": {
+        "method": "GET",
+        "path": "/api/chemicals"
+      },
+      "expected": {
+        "http_status": 503,
+        "content_type_contains": "application/json",
+        "db_connected": false,
+        "forbidden_substrings": [
+          "CHANGE_ME_LOCALLY",
+          "mysql+pymysql://",
+          "Traceback"
+        ]
+      },
+      "valid": true
+    }
+  ],
+  "molarity": [
+    {
+      "id": "MOL-01",
+      "feature": "Molarity Calculator (NaCl 0.1 M)",
+      "description": "Standard saline preparation: NaCl 0.1 M in 500 mL.",
+      "valid": true,
+      "input": {
+        "chemical_name": "Sodium Chloride",
+        "molecular_formula": "NaCl",
+        "molecular_weight": 58.44,
+        "molarity": 0.1,
+        "volume": 500,
+        "volume_unit": "mL"
+      },
+      "expected": {
+        "mass_g": 2.922,
+        "mass_mg": 2922.0,
+        "mass_ug": 2922000.0,
+        "volume_ml": 500.0,
+        "volume_l": 0.5,
+        "step_count": 5,
+        "display_mass_g": "2.9220 g",
+        "display_mass_mg": "2,922.0 mg"
+      }
+    },
+    {
+      "id": "MOL-02",
+      "feature": "Molarity Calculator (IAA 1.0 mM)",
+      "description": "Plant growth regulator stock: Indole-3-acetic Acid 0.001 M in 100 mL.",
+      "valid": true,
+      "input": {
+        "chemical_name": "Indole-3-acetic Acid",
+        "molecular_formula": "C10H9NO2",
+        "molecular_weight": 175.18,
+        "molarity": 0.001,
+        "volume": 100,
+        "volume_unit": "mL"
+      },
+      "expected": {
+        "mass_g": 0.017518,
+        "mass_mg": 17.518,
+        "mass_ug": 17518.0,
+        "volume_ml": 100.0,
+        "volume_l": 0.1,
+        "step_count": 5
+      }
+    },
+    {
+      "id": "MOL-03",
+      "feature": "Molarity Calculator (Tris 1.0 M)",
+      "description": "Buffer base preparation using L input unit: Tris Base 1.0 M in 1.0 L.",
+      "valid": true,
+      "input": {
+        "chemical_name": "Tris Base",
+        "molecular_formula": "C4H11NO3",
+        "molecular_weight": 121.14,
+        "molarity": 1.0,
+        "volume": 1.0,
+        "volume_unit": "L"
+      },
+      "expected": {
+        "mass_g": 121.14,
+        "mass_mg": 121140.0,
+        "mass_ug": 121140000.0,
+        "volume_ml": 1000.0,
+        "volume_l": 1.0,
+        "step_count": 5
+      }
+    },
+    {
+      "id": "MOL-04",
+      "feature": "Molarity Calculator (Microliter Volume)",
+      "description": "Micro-scale preparation using uL unit: NaCl 0.5 M in 500 uL.",
+      "valid": true,
+      "input": {
+        "chemical_name": "Sodium Chloride",
+        "molecular_formula": "NaCl",
+        "molecular_weight": 58.44,
+        "molarity": 0.5,
+        "volume": 500,
+        "volume_unit": "uL"
+      },
+      "expected": {
+        "mass_g": 0.01461,
+        "mass_mg": 14.61,
+        "mass_ug": 14610.0,
+        "volume_ml": 0.5,
+        "volume_l": 0.0005,
+        "step_count": 5
+      }
+    },
+    {
+      "id": "MOL-05",
+      "feature": "Molarity Validation (Invalid Inputs)",
+      "description": "Zero or negative molarity and zero molecular weight must be rejected.",
+      "valid": false,
+      "input": {
+        "invalid_cases": [
+          {
+            "label": "molarity=0",
+            "chemical_name": "Sodium Chloride",
+            "molecular_formula": "NaCl",
+            "molecular_weight": 58.44,
+            "molarity": 0,
+            "volume": 500,
+            "volume_unit": "mL"
+          },
+          {
+            "label": "molarity=-1",
+            "chemical_name": "Sodium Chloride",
+            "molecular_formula": "NaCl",
+            "molecular_weight": 58.44,
+            "molarity": -1,
+            "volume": 500,
+            "volume_unit": "mL"
+          },
+          {
+            "label": "molecular_weight=0",
+            "chemical_name": "Sodium Chloride",
+            "molecular_formula": "NaCl",
+            "molecular_weight": 0,
+            "molarity": 0.1,
+            "volume": 500,
+            "volume_unit": "mL"
+          }
+        ]
+      },
+      "expected": {
+        "api_status": 422,
+        "ui_error_shown": true,
+        "throws_error": true
+      }
+    }
+  ],
+  "normality": [
+    {
+      "id": "NRM-01",
+      "feature": "Normality Calculator (H2SO4 0.5 N, n=2)",
+      "description": "Diprotic acid neutralization: Sulfuric Acid 0.5 N (n=2) in 250 mL.",
+      "valid": true,
+      "input": {
+        "chemical_name": "Sulfuric Acid",
+        "molecular_formula": "H2SO4",
+        "molecular_weight": 98.08,
+        "normality": 0.5,
+        "n_factor": 2,
+        "volume": 250,
+        "volume_unit": "mL"
+      },
+      "expected": {
+        "equivalent_weight": 49.04,
+        "mass_g": 6.13,
+        "mass_mg": 6130.0,
+        "mass_ug": 6130000.0,
+        "volume_ml": 250.0,
+        "volume_l": 0.25,
+        "step_count": 5
+      }
+    },
+    {
+      "id": "NRM-02",
+      "feature": "Normality Calculator (NaOH 1.0 N, n=1)",
+      "description": "Monobasic hydroxide: Sodium Hydroxide 1.0 N (n=1) in 500 mL.",
+      "valid": true,
+      "input": {
+        "chemical_name": "Sodium Hydroxide",
+        "molecular_formula": "NaOH",
+        "molecular_weight": 40.0,
+        "normality": 1.0,
+        "n_factor": 1,
+        "volume": 500,
+        "volume_unit": "mL"
+      },
+      "expected": {
+        "equivalent_weight": 40.0,
+        "mass_g": 20.0,
+        "mass_mg": 20000.0,
+        "mass_ug": 20000000.0,
+        "volume_ml": 500.0,
+        "volume_l": 0.5,
+        "step_count": 5
+      }
+    },
+    {
+      "id": "NRM-03",
+      "feature": "Normality Calculator (Na2CO3 0.25 N, n=2)",
+      "description": "Dibasic carbonate: exact mathematical MW/n_factor = 105.99/2 = 52.995 g/eq; note seed_chemicals.json rounds eq_weight to 52.99.",
+      "valid": true,
+      "input": {
+        "chemical_name": "Sodium Carbonate",
+        "molecular_formula": "Na2CO3",
+        "molecular_weight": 105.99,
+        "normality": 0.25,
+        "n_factor": 2,
+        "volume": 1.0,
+        "volume_unit": "L"
+      },
+      "expected": {
+        "equivalent_weight": 52.995,
+        "mass_g": 13.24875,
+        "mass_mg": 13248.75,
+        "mass_ug": 13248750.0,
+        "volume_ml": 1000.0,
+        "volume_l": 1.0,
+        "step_count": 5,
+        "seed_eq_weight_note": "seed_chemicals.json stores eq_weight=52.99 (rounded 2 dp); exact calc uses MW/n_factor=52.995 -> 13.24875 g."
+      }
+    },
+    {
+      "id": "NRM-04",
+      "feature": "Normality Validation (Invalid n-factor)",
+      "description": "Zero or negative n-factor must be rejected.",
+      "valid": false,
+      "input": {
+        "invalid_cases": [
+          {
+            "label": "n_factor=0",
+            "chemical_name": "Sulfuric Acid",
+            "molecular_formula": "H2SO4",
+            "molecular_weight": 98.08,
+            "normality": 0.5,
+            "n_factor": 0,
+            "volume": 250,
+            "volume_unit": "mL"
+          },
+          {
+            "label": "n_factor=-2",
+            "chemical_name": "Sulfuric Acid",
+            "molecular_formula": "H2SO4",
+            "molecular_weight": 98.08,
+            "normality": 0.5,
+            "n_factor": -2,
+            "volume": 250,
+            "volume_unit": "mL"
+          }
+        ]
+      },
+      "expected": {
+        "api_status": 422,
+        "ui_error_shown": true,
+        "throws_error": true
+      }
+    }
+  ],
+  "mass": [
+    {
+      "id": "MAS-01",
+      "feature": "Mass Conversion (250 mg)",
+      "description": "Convert 250 mg simultaneously to ug, mg, g, and kg.",
+      "valid": true,
+      "input": {
+        "value": 250,
+        "unit": "mg"
+      },
+      "expected": {
+        "ug": 250000.0,
+        "mg": 250.0,
+        "g": 0.25,
+        "kg": 0.00025
+      }
+    },
+    {
+      "id": "MAS-02",
+      "feature": "Mass Conversion (1.5 kg)",
+      "description": "Convert 1.5 kg simultaneously to ug, mg, g, and kg.",
+      "valid": true,
+      "input": {
+        "value": 1.5,
+        "unit": "kg"
+      },
+      "expected": {
+        "ug": 1500000000.0,
+        "mg": 1500000.0,
+        "g": 1500.0,
+        "kg": 1.5
+      }
+    },
+    {
+      "id": "MAS-03",
+      "feature": "Mass Conversion (0 g boundary)",
+      "description": "Zero mass boundary value converts cleanly to 0 across all units.",
+      "valid": true,
+      "input": {
+        "value": 0,
+        "unit": "g"
+      },
+      "expected": {
+        "ug": 0.0,
+        "mg": 0.0,
+        "g": 0.0,
+        "kg": 0.0
+      }
+    },
+    {
+      "id": "MAS-04",
+      "feature": "Mass Conversion Validation (-5 mg)",
+      "description": "Negative mass value must be rejected.",
+      "valid": false,
+      "input": {
+        "value": -5,
+        "unit": "mg"
+      },
+      "expected": {
+        "api_status": 422,
+        "ui_error_shown": true,
+        "throws_error": true
+      }
+    }
+  ],
+  "volume": [
+    {
+      "id": "VOL-01",
+      "feature": "Volume Conversion (50 mL)",
+      "description": "Convert 50 mL simultaneously to uL, mL, and L.",
+      "valid": true,
+      "input": {
+        "value": 50,
+        "unit": "mL"
+      },
+      "expected": {
+        "uL": 50000.0,
+        "mL": 50.0,
+        "L": 0.05
+      }
+    },
+    {
+      "id": "VOL-02",
+      "feature": "Volume Conversion (2500 uL)",
+      "description": "Convert 2500 uL simultaneously to uL, mL, and L.",
+      "valid": true,
+      "input": {
+        "value": 2500,
+        "unit": "uL"
+      },
+      "expected": {
+        "uL": 2500.0,
+        "mL": 2.5,
+        "L": 0.0025
+      }
+    },
+    {
+      "id": "VOL-03",
+      "feature": "Volume Conversion (0 L boundary)",
+      "description": "Zero liquid volume boundary value converts cleanly to 0 across all units.",
+      "valid": true,
+      "input": {
+        "value": 0,
+        "unit": "L"
+      },
+      "expected": {
+        "uL": 0.0,
+        "mL": 0.0,
+        "L": 0.0
+      }
+    },
+    {
+      "id": "VOL-04",
+      "feature": "Volume Conversion Validation (-10 mL)",
+      "description": "Negative volume value must be rejected.",
+      "valid": false,
+      "input": {
+        "value": -10,
+        "unit": "mL"
+      },
+      "expected": {
+        "api_status": 422,
+        "ui_error_shown": true,
+        "throws_error": true
+      }
+    }
+  ],
+  "chemicals": [
+    {
+      "id": "CHM-01",
+      "feature": "Offline Chemical Library Load",
+      "description": "Bundled offline dataset loads all 36 verified reagents with NaCl and IAA favorited.",
+      "valid": true,
+      "input": {
+        "source": "frontend/assets/data/chemicals.json"
+      },
+      "expected": {
+        "count": 36,
+        "favorites": [
+          "NaCl",
+          "IAA"
+        ],
+        "all_verified": true
+      }
+    },
+    {
+      "id": "CHM-02",
+      "feature": "Chemical Search & Category Filter",
+      "description": "Searching 'NaCl' yields 1 match (Sodium Chloride); filtering category 'Acids' yields 5 reagents.",
+      "valid": true,
+      "input": {
+        "search_query": "NaCl",
+        "category": "Acids"
+      },
+      "expected": {
+        "search_count": 1,
+        "search_first_name": "Sodium Chloride",
+        "category_count": 5,
+        "category_names": [
+          "Sulfuric Acid",
+          "Hydrochloric Acid",
+          "Citric Acid",
+          "Acetic Acid",
+          "Boric Acid"
+        ]
+      }
+    },
+    {
+      "id": "CHM-03",
+      "feature": "Favorite Star Toggle",
+      "description": "Toggling favorite star on a chemical detail page updates favorite state immediately and persists locally.",
+      "valid": true,
+      "input": {
+        "chemical": "Tris Base (Tromethamine)",
+        "action": "toggle_favorite"
+      },
+      "expected": {
+        "toggled_on": true,
+        "persists_after_reload": true
+      }
+    },
+    {
+      "id": "CHM-04",
+      "feature": "Session-Only MW Override",
+      "description": "Editing MW on Chemical Details overrides only the current session and shows amber warning; reload restores verified DB value.",
+      "valid": true,
+      "input": {
+        "chemical": "Sodium Chloride",
+        "verified_mw": 58.44,
+        "override_mw": 60.0
+      },
+      "expected": {
+        "override_active_in_calc": 60.0,
+        "amber_warning_shown": true,
+        "verified_mw_after_reload": 58.44
+      }
+    },
+    {
+      "id": "CHM-05",
+      "feature": "Add Custom Chemical",
+      "description": "Adding a custom reagent via in-app modal saves it with a Custom badge and makes it searchable.",
+      "valid": true,
+      "input": {
+        "name": "Sodium Acetate",
+        "formula": "C2H3NaO2",
+        "molecular_weight": 82.03,
+        "category": "Buffers",
+        "cas_number": "127-09-3"
+      },
+      "expected": {
+        "appears_in_list": true,
+        "badge": "Custom",
+        "count_after_add": 37
+      }
+    }
+  ],
+  "history": [
+    {
+      "id": "HIS-01",
+      "feature": "Starter History Seed",
+      "description": "Initial offline workspace includes 2 starter verified calculations (NaCl 0.1 M and Sulfuric Acid 0.5 N).",
+      "valid": true,
+      "input": {
+        "route": "#/history"
+      },
+      "expected": {
+        "starter_count": 2,
+        "contains": [
+          "NaCl",
+          "Sulfuric Acid"
+        ]
+      }
+    },
+    {
+      "id": "HIS-02",
+      "feature": "Save Calculation to History",
+      "description": "Calculating Molarity (MOL-01) and clicking Save Calculation appends the record to History.",
+      "valid": true,
+      "input": {
+        "source_case": "MOL-01",
+        "action": "save_calculation"
+      },
+      "expected": {
+        "count_incremented": 1,
+        "visible_in_history": true
+      }
+    },
+    {
+      "id": "HIS-03",
+      "feature": "History Filter Chips",
+      "description": "Filter chips All, Molarity, Normality, and Mass & Volume accurately subset history rows.",
+      "valid": true,
+      "input": {
+        "chips": [
+          "All",
+          "Molarity",
+          "Normality",
+          "Mass & Volume"
+        ]
+      },
+      "expected": {
+        "filters_correctly": true
+      }
+    },
+    {
+      "id": "HIS-04",
+      "feature": "History View / Reuse / Edit",
+      "description": "View opens report, Reuse pre-fills calculator, Edit updates title and notes cleanly.",
+      "valid": true,
+      "input": {
+        "new_title": "Edited PBS Stock",
+        "new_notes": "Updated bench note"
+      },
+      "expected": {
+        "updated_title_visible": true,
+        "updated_notes_saved": true
+      }
+    },
+    {
+      "id": "HIS-05",
+      "feature": "Delete History In-App Modal",
+      "description": "Delete History opens in-app confirmation modal (never window.confirm); Cancel preserves rows, Confirm clears history.",
+      "valid": true,
+      "input": {
+        "actions": [
+          "cancel",
+          "confirm"
+        ]
+      },
+      "expected": {
+        "cancel_keeps_rows": true,
+        "confirm_clears_rows": true,
+        "uses_native_confirm": false
+      }
+    }
+  ],
+  "templates": [
+    {
+      "id": "TPL-01",
+      "feature": "Starter Saved Templates",
+      "description": "Templates page displays 2 starter bookmarked templates (IAA Plant Growth Stock 1.0 mM and Tris-HCl Buffer Base 1.0 M).",
+      "valid": true,
+      "input": {
+        "route": "#/templates"
+      },
+      "expected": {
+        "starter_count": 2,
+        "names": [
+          "IAA Plant Growth Stock (1.0 mM)",
+          "Tris-HCl Buffer Base (1.0 M)"
+        ]
+      }
+    },
+    {
+      "id": "TPL-02",
+      "feature": "Load Template into Calculator",
+      "description": "Clicking Load Template on IAA 1.0 mM pre-fills Molarity Calculator and calculates 17.518 mg in 100 mL.",
+      "valid": true,
+      "input": {
+        "template_name": "IAA Plant Growth Stock (1.0 mM)"
+      },
+      "expected": {
+        "route": "#/molarity",
+        "prefilled_mw": 175.18,
+        "mass_mg": 17.518
+      }
+    },
+    {
+      "id": "TPL-03",
+      "feature": "Save & Delete Custom Template",
+      "description": "Saving a custom calculation template adds it to Templates list, and deleting removes it cleanly.",
+      "valid": true,
+      "input": {
+        "template_name": "Custom Saline Test Template"
+      },
+      "expected": {
+        "created": true,
+        "deleted": true
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "SET-01",
+      "feature": "Editable Researcher Name & Role",
+      "description": "Updating researcher name and role in Profile & Settings persists and reflects in the header profile chip.",
+      "valid": true,
+      "input": {
+        "researcher_name": "Dr. Ananya Rao",
+        "researcher_role": "Plant Biotech Lab"
+      },
+      "expected": {
+        "header_updated": true,
+        "persists_after_reload": true
+      }
+    },
+    {
+      "id": "SET-02",
+      "feature": "Dark Mode Toggle & Persistence",
+      "description": "Enabling Dark Mode sets html[data-theme='dark'], persists across reload, and toggles cleanly back to light mode.",
+      "valid": true,
+      "input": {
+        "toggle_sequence": [
+          true,
+          "reload",
+          false
+        ]
+      },
+      "expected": {
+        "dark_theme_attr": "dark",
+        "persists_after_reload": true,
+        "light_restored": true
+      }
+    },
+    {
+      "id": "SET-03",
+      "feature": "Default Volume Unit Preference",
+      "description": "Setting Default Volume Unit to L propagates to Molarity Calculator default unit selector.",
+      "valid": true,
+      "input": {
+        "default_volume_unit": "L"
+      },
+      "expected": {
+        "molarity_volume_unit": "L"
+      }
+    },
+    {
+      "id": "SET-04",
+      "feature": "API Server URL & Test Connection",
+      "description": "Setting API Server URL and clicking Test Backend Connection reports honest offline DB status without crashing.",
+      "valid": true,
+      "input": {
+        "action": "test_connection"
+      },
+      "expected": {
+        "shows_status_feedback": true,
+        "db_offline_honest_message": true
+      }
+    }
+  ],
+  "ui": [
+    {
+      "id": "UI-01",
+      "feature": "Desktop Layout (1280x800)",
+      "description": "Desktop viewport renders fixed sidebar (>=248px), crisp single-chevron selects, and zero horizontal overflow.",
+      "valid": true,
+      "input": {
+        "viewport": {
+          "width": 1280,
+          "height": 800
+        }
+      },
+      "expected": {
+        "sidebar_min_width_px": 248,
+        "horizontal_overflow": false,
+        "single_select_chevron": true
+      }
+    },
+    {
+      "id": "UI-02",
+      "feature": "Tablet & Mobile Responsive Layouts",
+      "description": "Tablet (900x800) shows compact icon rail with no word-wrapping Offline card; Mobile (390x844) shows bottom nav with zero horizontal overflow.",
+      "valid": true,
+      "input": {
+        "tablet_viewport": {
+          "width": 900,
+          "height": 800
+        },
+        "mobile_viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      "expected": {
+        "tablet_horizontal_overflow": false,
+        "mobile_bottom_nav_visible": true,
+        "mobile_horizontal_overflow": false
+      }
+    },
+    {
+      "id": "UI-03",
+      "feature": "Export PDF Print Report Container",
+      "description": "Triggering Export PDF populates #print-report with LaboraX letterhead, calculation parameters, results, and steps.",
+      "valid": true,
+      "input": {
+        "action": "export_pdf",
+        "source_case": "MOL-01"
+      },
+      "expected": {
+        "print_report_populated": true,
+        "contains_brand": "LaboraX",
+        "contains_mass_g": "2.9220"
+      }
+    },
+    {
+      "id": "UI-04",
+      "feature": "XSS Escaping Safety",
+      "description": "Script payload entered into custom chemical name or calculation notes renders as harmless escaped text with zero alert execution.",
+      "valid": true,
+      "input": {
+        "payload": "<script>alert(1)</script>"
+      },
+      "expected": {
+        "dialog_triggered": false,
+        "rendered_as_text": true,
+        "raw_script_element_injected": false
+      }
+    }
+  ],
+  "db_crud": [
+    {
+      "id": "DB-01",
+      "feature": "SQLAlchemy 4-Table Full CRUD",
+      "description": "Create, Read, Update, and Delete succeed across Chemical, CalculationHistory, SavedTemplate, and UserSettings ORM models.",
+      "valid": true,
+      "input": {
+        "tables": [
+          "chemicals",
+          "calculation_history",
+          "saved_templates",
+          "user_settings"
+        ]
+      },
+      "expected": {
+        "crud_passes_all_4_tables": true
+      }
+    },
+    {
+      "id": "DB-02",
+      "feature": "Foreign Key ON DELETE SET NULL",
+      "description": "Deleting a chemical sets chemical_id=NULL on linked calculation_history and saved_templates while preserving those rows.",
+      "valid": true,
+      "input": {
+        "action": "delete_referenced_chemical"
+      },
+      "expected": {
+        "history_row_survives": true,
+        "template_row_survives": true,
+        "fk_becomes_null": true
+      }
+    },
+    {
+      "id": "DB-03",
+      "feature": "UserSettings Singleton Constraint",
+      "description": "user_settings enforces singleton id=1 via CHECK constraint (rejects id=2).",
+      "valid": true,
+      "input": {
+        "invalid_id": 2
+      },
+      "expected": {
+        "id_1_allowed": true,
+        "id_2_rejected": true
+      }
+    },
+    {
+      "id": "DB-04",
+      "feature": "Unique CAS Number Constraint",
+      "description": "Inserting two chemicals with identical non-null cas_number raises IntegrityError.",
+      "valid": true,
+      "input": {
+        "duplicate_cas": "7647-14-5"
+      },
+      "expected": {
+        "raises_integrity_error": true
+      }
+    },
+    {
+      "id": "DB-05",
+      "feature": "Live MySQL 8.x Connection & Schema",
+      "description": "Connects to real MySQL 8.x via backend/.env; cleanly skips if MySQL is not installed or unreachable.",
+      "valid": true,
+      "input": {
+        "env_file": "D:\\Lab app\\LaboraX\\backend\\.env"
+      },
+      "expected": {
+        "status_when_absent": "SKIP",
+        "status_when_ready": "PASS",
+        "expected_tables": 4
+      }
+    }
+  ],
+  "android": [
+    {
+      "id": "AND-01",
+      "feature": "Capacitor Config",
+      "description": "capacitor.config.json defines appId com.laborax.app, appName LaboraX, and webDir frontend.",
+      "valid": true,
+      "input": {
+        "file": "capacitor.config.json"
+      },
+      "expected": {
+        "appId": "com.laborax.app",
+        "appName": "LaboraX",
+        "webDir": "frontend"
+      }
+    },
+    {
+      "id": "AND-02",
+      "feature": "Android SDK Minimum Version",
+      "description": "android/variables.gradle specifies minSdkVersion >= 24.",
+      "valid": true,
+      "input": {
+        "file": "android/variables.gradle"
+      },
+      "expected": {
+        "minSdkVersion_gte": 24
+      }
+    },
+    {
+      "id": "AND-03",
+      "feature": "AndroidManifest & Network Security",
+      "description": "AndroidManifest.xml includes INTERNET permission and @xml/network_security_config; base cleartext is false with dev allowlist.",
+      "valid": true,
+      "input": {
+        "manifest": "android/app/src/main/AndroidManifest.xml",
+        "security_config": "android/app/src/main/res/xml/network_security_config.xml"
+      },
+      "expected": {
+        "has_internet_permission": true,
+        "references_network_security_config": true,
+        "base_cleartext_permitted": false,
+        "dev_allowlist_contains": [
+          "10.0.2.2",
+          "127.0.0.1",
+          "localhost"
+        ]
+      }
+    },
+    {
+      "id": "AND-04",
+      "feature": "3-Way Asset & Web Bundle Parity",
+      "description": "chemicals.json is byte-identical across database/, frontend/, and android/; index.html, css/, and js/ match frontend/.",
+      "valid": true,
+      "input": {
+        "synced_dir": "android/app/src/main/assets/public"
+      },
+      "expected": {
+        "chemicals_3way_sha256_match": true,
+        "synced_files_match_frontend": true
+      }
+    }
+  ]
+}

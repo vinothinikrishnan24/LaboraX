@@ -1,0 +1,5 @@
+# LaboraX QA / E2E test dependencies (installed inside D:\Lab app\LaboraX\.venv only)
+# Kept separate from backend/requirements.txt so production backend stays lean.
+# Uses installed Google Chrome via channel="chrome" (no Playwright browser binary download needed).
+playwright==1.66.1
+greenlet==3.5.6

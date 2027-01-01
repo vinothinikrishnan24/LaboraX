@@ -1,0 +1,921 @@
+/**
+ * LaboraX application controller — hash router, event delegation, modals, toasts, and live search.
+ * 100% offline-capable ES6 modules, zero external dependencies.
+ */
+
+import {
+  state,
+  initStore,
+  getAllChemicals,
+  getChemicalById,
+  setChemicalOverride,
+  clearChemicalOverride,
+  runCalculation,
+  saveCalculationToHistory,
+  updateHistoryEntry,
+  deleteHistoryEntry,
+  clearAllHistory,
+  saveTemplateFromResult,
+  removeTemplate,
+  toggleFavorite,
+  addCustomChemical,
+  saveSettings,
+  applyChemicalToCalculator,
+  loadInputsIntoCalculator,
+  refreshBackendStatus,
+} from './modules/store.js';
+import {
+  renderAppShell,
+  renderSearchDropdownHtml,
+  renderChemicalCardsHtml,
+  renderHistoryListHtml,
+  renderTemplatesListHtml,
+  renderInlineResultPanel,
+  renderStepsBlock,
+  filterChemicals,
+  filterHistory,
+} from './modules/views.js';
+import { buildCopyText, getNFactorHint, formatFixedTrim } from './modules/math.js';
+import { exportCalculationPdf } from './modules/pdf.js';
+import { icon } from './modules/icons.js';
+import {
+  escapeHtml,
+  copyToClipboard,
+  calcTypeRoute,
+  normalizeVolumeUnit,
+  normalizeMassUnit,
+} from './modules/utils.js';
+
+const appEl = document.getElementById('app');
+const modalRoot = document.getElementById('modal-root');
+const toastRoot = document.getElementById('toast-root');
+
+function parseRoute() {
+  const raw = window.location.hash || '#/home';
+  const cleaned = raw.replace(/^#\/?/, '');
+  const parts = cleaned.split('/').filter(Boolean);
+  if (!parts.length) return { name: 'home', param: null };
+  const name = parts[0].toLowerCase();
+  const allowed = new Set([
+    'home',
+    'calculators',
+    'molarity',
+    'normality',
+    'mass',
+    'volume',
+    'results',
+    'database',
+    'chemical',
+    'history',
+    'templates',
+    'profile',
+  ]);
+  if (!allowed.has(name)) return { name: 'home', param: null };
+  return { name, param: parts[1] ? decodeURIComponent(parts[1]) : null };
+}
+
+function navigate(hash) {
+  if (window.location.hash === hash) {
+    render();
+  } else {
+    window.location.hash = hash;
+  }
+}
+
+function render() {
+  const route = parseRoute();
+  appEl.innerHTML = renderAppShell(route.name, state, route.param);
+  closeAllDropdowns();
+  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+}
+
+function showToast(message, type = 'success') {
+  const toast = document.createElement('div');
+  toast.className = `toast ${type === 'error' ? 'toast-error' : 'toast-success'}`;
+  toast.setAttribute('role', 'status');
+  toast.innerHTML = `
+    ${icon(type === 'error' ? 'warning' : 'check-circle', { size: 16 })}
+    <span>${escapeHtml(message)}</span>
+  `;
+  toastRoot.appendChild(toast);
+  window.setTimeout(() => {
+    toast.style.opacity = '0';
+    window.setTimeout(() => toast.remove(), 220);
+  }, 3200);
+}
+
+function openModal({ title, bodyHtml, footerHtml = '', size = '' }) {
+  modalRoot.innerHTML = `
+    <div class="modal-backdrop" data-action="close-modal-backdrop" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+      <div class="modal-card${size ? ` ${escapeHtml(size)}` : ''}">
+        <div class="modal-header">
+          <h3 class="card-title">${escapeHtml(title)}</h3>
+          <button type="button" class="btn-icon" data-action="close-modal" aria-label="Close modal">${icon('close', { size: 18 })}</button>
+        </div>
+        <div class="modal-body">${bodyHtml}</div>
+        ${footerHtml ? `<div class="modal-footer">${footerHtml}</div>` : ''}
+      </div>
+    </div>
+  `;
+  const focusable = modalRoot.querySelector('input, select, textarea, button.btn-primary');
+  if (focusable) {
+    window.setTimeout(() => focusable.focus(), 20);
+  }
+}
+
+function closeModal() {
+  modalRoot.innerHTML = '';
+}
+
+function closeAllDropdowns() {
+  document.querySelectorAll('.search-dropdown').forEach((el) => {
+    el.hidden = true;
+    el.innerHTML = '';
+  });
+}
+
+function getResultForAction(calcKey) {
+  if (calcKey === 'active') return state.activeResult || state.inlineResults.molarity;
+  return state.inlineResults[calcKey] || state.activeResult;
+}
+
+/* ---- Modals ---- */
+function openChemicalPickerModal(targetCalc) {
+  const list = getAllChemicals();
+  const bodyHtml = `
+    <div class="form-group">
+      <label class="search-pill" style="width:100%; max-width:none;">
+        ${icon('search', { size: 16 })}
+        <input type="search" id="picker-search-input" placeholder="Search name, formula, or CAS…" autocomplete="off" />
+      </label>
+    </div>
+    <div class="list-stack" id="picker-results" data-target="${escapeHtml(targetCalc)}" style="max-height:340px; overflow-y:auto;">
+      ${renderPickerRows(list, targetCalc)}
+    </div>
+  `;
+  openModal({
+    title: `Select Chemical for ${targetCalc === 'normality' ? 'Normality' : 'Molarity'}`,
+    bodyHtml,
+    footerHtml: `<button type="button" class="btn btn-outline" data-action="close-modal">Cancel</button>`,
+  });
+}
+
+function renderPickerRows(list, targetCalc) {
+  if (!list.length) {
+    return `<div class="empty-state" style="padding:20px;">No matching reagents found.</div>`;
+  }
+  return list
+    .map(
+      (c) => `
+    <button type="button" class="list-row" style="width:100%; text-align:left; background:var(--surface); cursor:pointer;" data-action="pick-chemical" data-id="${escapeHtml(c.id)}" data-target="${escapeHtml(targetCalc)}">
+      <span style="flex:1; min-width:0;">
+        <strong style="display:block; font-size:0.93rem;">${escapeHtml(c.name)}</strong>
+        <span class="mono" style="font-size:0.8rem; color:var(--text-secondary);">
+          ${escapeHtml(c.formula_display)} · MW ${escapeHtml(formatFixedTrim(c.molecular_weight, 4))}${c.n_factor ? ` · n=${escapeHtml(formatFixedTrim(c.n_factor, 2))}` : ''}${c.cas_number ? ` · CAS ${escapeHtml(c.cas_number)}` : ''}
+        </span>
+      </span>
+      <span class="badge ${c.is_custom ? 'badge-muted' : 'badge-verified'}">${escapeHtml(c.source_name || 'IUPAC')}</span>
+    </button>`
+    )
+    .join('');
+}
+
+function openSaveModal(result) {
+  if (!result) return;
+  const defaultTitle =
+    result.calc_type === 'molarity'
+      ? `${result.chemical_name} ${result.molarity} M Solution`
+      : result.calc_type === 'normality'
+        ? `${result.chemical_name} ${result.normality} N (n=${result.n_factor})`
+        : result.calc_type === 'mass'
+          ? `Mass Convert ${result.input_value} ${result.input_unit}`
+          : `Volume Convert ${result.input_value} ${result.input_unit}`;
+
+  openModal({
+    title: 'Save Calculation',
+    bodyHtml: `
+      <form id="save-calc-form" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="save-title">Calculation Title</label>
+          <input class="input" id="save-title" name="title" type="text" value="${escapeHtml(defaultTitle)}" maxlength="200" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="save-notes">Lab Notes (Optional)</label>
+          <textarea class="textarea" id="save-notes" name="notes" rows="3" placeholder="Solvent, pH adjustment, lot number, preparation notes…"></textarea>
+        </div>
+        <label class="settings-row" style="padding:10px 0 0; border:0; cursor:pointer;">
+          <span style="font-size:0.88rem; color:var(--text-secondary);">Also save as a reusable template</span>
+          <input type="checkbox" id="save-as-template" name="save_template" />
+        </label>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" data-action="close-modal">Cancel</button>
+      <button type="submit" form="save-calc-form" class="btn btn-primary">${icon('bookmark', { size: 15 })} Save</button>
+    `,
+  });
+  modalRoot.dataset.pendingSaveCalc = result.calc_type === 'active' ? 'active' : result.calc_type;
+}
+
+function openAddChemicalModal() {
+  openModal({
+    title: 'Add Custom Chemical',
+    bodyHtml: `
+      <form id="add-chem-form" novalidate>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="cc-name">Chemical Name *</label>
+            <input class="input" id="cc-name" name="name" type="text" placeholder="e.g., HEPES Buffer" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cc-short">Short Name</label>
+            <input class="input" id="cc-short" name="short_name" type="text" placeholder="e.g., HEPES" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label class="form-label" for="cc-formula">Molecular Formula *</label>
+            <input class="input mono" id="cc-formula" name="formula" type="text" placeholder="e.g., C8H18N2O4S" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cc-cas">CAS Number</label>
+            <input class="input mono" id="cc-cas" name="cas_number" type="text" placeholder="e.g., 7365-45-9" />
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label class="form-label" for="cc-mw">Molecular Weight *</label>
+            <input class="input mono" id="cc-mw" name="molecular_weight" type="number" step="any" min="0.0001" placeholder="238.30" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cc-nf">n-factor (opt.)</label>
+            <input class="input input-amber mono" id="cc-nf" name="n_factor" type="number" step="any" min="0.0001" placeholder="1" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="cc-cat">Category</label>
+            <input class="input" id="cc-cat" name="category" type="text" value="Custom Reagents" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="cc-desc">Notes / Description</label>
+          <input class="input" id="cc-desc" name="description" type="text" placeholder="Storage or preparation note…" />
+        </div>
+        <div id="add-chem-error" class="callout callout-warning" style="display:none;"></div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" data-action="close-modal">Cancel</button>
+      <button type="submit" form="add-chem-form" class="btn btn-primary">${icon('plus', { size: 15 })} Add Reagent</button>
+    `,
+  });
+}
+
+function openEditHistoryModal(entry) {
+  if (!entry) return;
+  openModal({
+    title: 'Edit History Entry',
+    bodyHtml: `
+      <form id="edit-history-form" data-id="${escapeHtml(entry.id)}" novalidate>
+        <div class="form-group">
+          <label class="form-label" for="eh-title">Title</label>
+          <input class="input" id="eh-title" name="title" type="text" value="${escapeHtml(entry.title)}" maxlength="200" required />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="eh-notes">Lab Notes</label>
+          <textarea class="textarea" id="eh-notes" name="notes" rows="3">${escapeHtml(entry.notes || '')}</textarea>
+        </div>
+      </form>
+    `,
+    footerHtml: `
+      <button type="button" class="btn btn-danger-soft" data-action="delete-single-history" data-id="${escapeHtml(entry.id)}">${icon('trash', { size: 14 })} Delete</button>
+      <button type="button" class="btn btn-outline" data-action="history-reuse" data-id="${escapeHtml(entry.id)}">${icon('reuse', { size: 14 })} Reopen in Calc</button>
+      <button type="submit" form="edit-history-form" class="btn btn-primary">Save Changes</button>
+    `,
+  });
+}
+
+function openConfirmClearHistoryModal() {
+  openModal({
+    title: 'Delete All Calculation History?',
+    bodyHtml: `<p style="color:var(--text-secondary); margin:0;">This will permanently remove <strong>${state.history.length}</strong> recorded calculations from your current workspace${state.connection.dbConnected ? ' and connected MySQL database' : ''}. Saved templates will not be affected.</p>`,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" data-action="close-modal">Cancel</button>
+      <button type="button" class="btn btn-danger-soft" data-action="confirm-clear-history-yes">${icon('trash', { size: 15 })} Yes, Delete All</button>
+    `,
+  });
+}
+
+function openConfirmDeleteTemplateModal(id) {
+  const tpl = state.templates.find((t) => String(t.id) === String(id));
+  if (!tpl) return;
+  openModal({
+    title: 'Delete Saved Template?',
+    bodyHtml: `<p style="color:var(--text-secondary); margin:0;">Remove template <strong>${escapeHtml(tpl.name)}</strong> from your saved library?</p>`,
+    footerHtml: `
+      <button type="button" class="btn btn-outline" data-action="close-modal">Cancel</button>
+      <button type="button" class="btn btn-danger-soft" data-action="delete-template-yes" data-id="${escapeHtml(tpl.id)}">${icon('trash', { size: 15 })} Delete Template</button>
+    `,
+  });
+}
+
+/* ---- Inline error helper ---- */
+function showInlineError(elId, message) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!message) {
+    el.style.display = 'none';
+    el.innerHTML = '';
+    return;
+  }
+  el.style.display = 'flex';
+  el.innerHTML = `${icon('warning', { size: 16 })} <span>${escapeHtml(message)}</span>`;
+}
+
+/* ---- Global delegated click handler ---- */
+document.addEventListener('click', async (event) => {
+  // Close search dropdown when clicking outside search boxes
+  if (!event.target.closest('.search-wrap') && !event.target.closest('.home-search-card')) {
+    closeAllDropdowns();
+  }
+
+  const target = event.target.closest('[data-action]');
+  if (!target) {
+    if (event.target.closest('.search-result-item')) {
+      closeAllDropdowns();
+    }
+    return;
+  }
+
+  const action = target.dataset.action;
+
+  if (action === 'close-modal') {
+    closeModal();
+    return;
+  }
+  if (action === 'close-modal-backdrop' && event.target === target) {
+    closeModal();
+    return;
+  }
+
+  if (action === 'open-chem-picker') {
+    openChemicalPickerModal(target.dataset.target || 'molarity');
+    return;
+  }
+
+  if (action === 'pick-chemical') {
+    const chem = getChemicalById(target.dataset.id);
+    const calcType = target.dataset.target || 'molarity';
+    if (chem) {
+      applyChemicalToCalculator(chem, calcType);
+      closeModal();
+      showToast(`Loaded ${chem.name} (${chem.formula_display})`);
+      render();
+    }
+    return;
+  }
+
+  if (action === 'use-chem') {
+    const chem = getChemicalById(target.dataset.id);
+    const calcType = target.dataset.target || 'molarity';
+    if (chem) {
+      applyChemicalToCalculator(chem, calcType);
+      showToast(`Loaded ${chem.name} into ${calcType === 'normality' ? 'Normality' : 'Molarity'} Calculator`);
+      navigate(calcType === 'normality' ? '#/normality' : '#/molarity');
+    }
+    return;
+  }
+
+  if (action === 'toggle-favorite') {
+    event.preventDefault();
+    const isFav = await toggleFavorite(target.dataset.id);
+    showToast(isFav ? 'Added to favorites' : 'Removed from favorites');
+    render();
+    return;
+  }
+
+  if (action === 'clear-override') {
+    clearChemicalOverride(target.dataset.id);
+    showToast('Reset to verified reference values');
+    render();
+    return;
+  }
+
+  if (action === 'reset-calc') {
+    const calcType = target.dataset.calc;
+    const defVol = state.settings.defaultVolumeUnit || 'mL';
+    if (calcType === 'molarity') {
+      state.drafts.molarity = {
+        chemical_id: 1,
+        chemical_name: 'Sodium Chloride',
+        molecular_formula: 'NaCl',
+        molecular_weight: '58.44',
+        molarity: '0.1',
+        volume: '500',
+        volume_unit: defVol,
+        override_note: '',
+      };
+      state.inlineResults.molarity = await runCalculation('molarity', state.drafts.molarity);
+    } else if (calcType === 'normality') {
+      state.drafts.normality = {
+        chemical_id: 3,
+        chemical_name: 'Sulfuric Acid',
+        molecular_formula: 'H₂SO₄',
+        molecular_weight: '98.08',
+        normality: '0.5',
+        n_factor: '2',
+        volume: '250',
+        volume_unit: defVol,
+        override_note: '',
+      };
+      state.inlineResults.normality = await runCalculation('normality', state.drafts.normality);
+    } else if (calcType === 'mass') {
+      state.drafts.mass = { value: '250', unit: 'mg' };
+      state.inlineResults.mass = await runCalculation('mass', state.drafts.mass);
+    } else if (calcType === 'volume') {
+      state.drafts.volume = { value: '50', unit: defVol };
+      state.inlineResults.volume = await runCalculation('volume', state.drafts.volume);
+    }
+    showToast('Calculator reset to defaults');
+    render();
+    return;
+  }
+
+  if (action === 'copy-result') {
+    const result = getResultForAction(target.dataset.calc);
+    const ok = await copyToClipboard(buildCopyText(result));
+    showToast(ok ? 'Calculation copied to clipboard' : 'Could not copy to clipboard', ok ? 'success' : 'error');
+    return;
+  }
+
+  if (action === 'save-result') {
+    const result = getResultForAction(target.dataset.calc);
+    if (result) {
+      state.activeResult = result;
+      openSaveModal(result);
+    }
+    return;
+  }
+
+  if (action === 'view-full-report') {
+    const result = getResultForAction(target.dataset.calc);
+    if (result) {
+      state.activeResult = result;
+      navigate('#/results');
+    }
+    return;
+  }
+
+  if (action === 'export-pdf') {
+    const result = getResultForAction(target.dataset.calc);
+    if (result) {
+      state.activeResult = result;
+      if (parseRoute().name !== 'results') {
+        navigate('#/results');
+        window.setTimeout(() => exportCalculationPdf(result, state.settings), 140);
+      } else {
+        exportCalculationPdf(result, state.settings);
+      }
+    }
+    return;
+  }
+
+  if (action === 'open-add-chemical') {
+    openAddChemicalModal();
+    return;
+  }
+
+  if (action === 'db-category') {
+    state.filters.databaseCategory = target.dataset.category || 'All';
+    document.querySelectorAll('[data-action="db-category"]').forEach((chip) => {
+      chip.classList.toggle('active', chip.dataset.category === state.filters.databaseCategory);
+    });
+    const filtered = filterChemicals(state);
+    const grid = document.getElementById('db-grid');
+    const label = document.getElementById('db-count-label');
+    if (grid) grid.innerHTML = renderChemicalCardsHtml(filtered);
+    if (label) label.textContent = `Showing ${filtered.length} of ${getAllChemicals().length} reagents`;
+    return;
+  }
+
+  if (action === 'history-filter') {
+    state.filters.historyType = target.dataset.type || 'all';
+    document.querySelectorAll('[data-action="history-filter"]').forEach((chip) => {
+      chip.classList.toggle('active', chip.dataset.type === state.filters.historyType);
+    });
+    const container = document.getElementById('history-content');
+    if (container) container.innerHTML = renderHistoryListHtml(filterHistory(state));
+    return;
+  }
+
+  if (action === 'history-view') {
+    const entry = state.history.find((h) => String(h.id) === String(target.dataset.id));
+    if (entry) {
+      state.activeResult = {
+        ...entry.result_json,
+        calc_type: entry.calc_type,
+        steps: entry.steps_json?.length ? entry.steps_json : entry.result_json?.steps || [],
+        notes: entry.notes,
+        created_at: entry.created_at,
+      };
+      navigate('#/results');
+    }
+    return;
+  }
+
+  if (action === 'history-reuse') {
+    const entry = state.history.find((h) => String(h.id) === String(target.dataset.id));
+    if (entry) {
+      closeModal();
+      loadInputsIntoCalculator(entry.calc_type, entry.inputs_json);
+      showToast(`Loaded "${entry.title}"`);
+      navigate(calcTypeRoute(entry.calc_type));
+    }
+    return;
+  }
+
+  if (action === 'history-edit') {
+    const entry = state.history.find((h) => String(h.id) === String(target.dataset.id));
+    if (entry) openEditHistoryModal(entry);
+    return;
+  }
+
+  if (action === 'delete-single-history') {
+    await deleteHistoryEntry(target.dataset.id);
+    closeModal();
+    showToast('History entry deleted');
+    render();
+    return;
+  }
+
+  if (action === 'confirm-clear-history') {
+    openConfirmClearHistoryModal();
+    return;
+  }
+
+  if (action === 'confirm-clear-history-yes') {
+    await clearAllHistory();
+    closeModal();
+    showToast('Calculation history cleared');
+    render();
+    return;
+  }
+
+  if (action === 'load-template') {
+    const tpl = state.templates.find((t) => String(t.id) === String(target.dataset.id));
+    if (tpl) {
+      loadInputsIntoCalculator(tpl.calc_type, tpl.inputs_json);
+      showToast(`Template "${tpl.name}" loaded`);
+      navigate(calcTypeRoute(tpl.calc_type));
+    }
+    return;
+  }
+
+  if (action === 'confirm-delete-template') {
+    openConfirmDeleteTemplateModal(target.dataset.id);
+    return;
+  }
+
+  if (action === 'delete-template-yes') {
+    await removeTemplate(target.dataset.id);
+    closeModal();
+    showToast('Template removed');
+    render();
+    return;
+  }
+
+  if (action === 'test-connection') {
+    target.disabled = true;
+    const origHtml = target.innerHTML;
+    target.innerHTML = 'Checking…';
+    const conn = await refreshBackendStatus({ syncData: true });
+    target.disabled = false;
+    target.innerHTML = origHtml;
+    if (conn.dbConnected) {
+      showToast('Connected to FastAPI and MySQL!');
+    } else if (conn.apiConnected) {
+      showToast('FastAPI online, MySQL offline — using local storage');
+    } else {
+      showToast('Backend unreachable — offline mode active');
+    }
+    render();
+  }
+});
+
+/* ---- Global delegated submit handler ---- */
+document.addEventListener('submit', async (event) => {
+  const form = event.target;
+
+  if (form.id === 'molarity-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      chemical_name: String(fd.get('chemical_name') || '').trim(),
+      molecular_formula: String(fd.get('molecular_formula') || '').trim(),
+      molecular_weight: String(fd.get('molecular_weight') || ''),
+      molarity: String(fd.get('molarity') || ''),
+      volume: String(fd.get('volume') || ''),
+      volume_unit: normalizeVolumeUnit(fd.get('volume_unit')),
+    };
+    state.drafts.molarity = { ...state.drafts.molarity, ...payload };
+
+    try {
+      showInlineError('molarity-error', '');
+      const result = await runCalculation('molarity', payload);
+      const panel = document.getElementById('molarity-result-panel');
+      const stepsPanel = document.getElementById('molarity-steps-panel');
+      if (panel) panel.innerHTML = renderInlineResultPanel(result, 'molarity');
+      if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+      showToast(`Required mass: ${formatFixedTrim(result.mass_g, 4)} g`);
+    } catch (err) {
+      showInlineError('molarity-error', err.message || 'Check input values.');
+    }
+    return;
+  }
+
+  if (form.id === 'normality-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      chemical_name: String(fd.get('chemical_name') || '').trim(),
+      molecular_formula: String(fd.get('molecular_formula') || '').trim(),
+      molecular_weight: String(fd.get('molecular_weight') || ''),
+      normality: String(fd.get('normality') || ''),
+      n_factor: String(fd.get('n_factor') || ''),
+      volume: String(fd.get('volume') || ''),
+      volume_unit: normalizeVolumeUnit(fd.get('volume_unit')),
+    };
+    state.drafts.normality = { ...state.drafts.normality, ...payload };
+
+    try {
+      showInlineError('normality-error', '');
+      const result = await runCalculation('normality', payload);
+      const panel = document.getElementById('normality-result-panel');
+      const stepsPanel = document.getElementById('normality-steps-panel');
+      if (panel) panel.innerHTML = renderInlineResultPanel(result, 'normality');
+      if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+      showToast(`Required mass: ${formatFixedTrim(result.mass_g, 4)} g (Eq. Wt. ${formatFixedTrim(result.equivalent_weight, 2)})`);
+    } catch (err) {
+      showInlineError('normality-error', err.message || 'Check input values.');
+    }
+    return;
+  }
+
+  if (form.id === 'mass-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      value: String(fd.get('value') || ''),
+      unit: normalizeMassUnit(fd.get('unit')),
+    };
+    state.drafts.mass = { ...payload };
+    try {
+      showInlineError('mass-error', '');
+      const result = await runCalculation('mass', payload);
+      const panel = document.getElementById('mass-result-panel');
+      const stepsPanel = document.getElementById('mass-steps-panel');
+      if (panel) panel.innerHTML = renderInlineResultPanel(result, 'mass');
+      if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+    } catch (err) {
+      showInlineError('mass-error', err.message || 'Enter a non-negative mass value.');
+    }
+    return;
+  }
+
+  if (form.id === 'volume-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const payload = {
+      value: String(fd.get('value') || ''),
+      unit: normalizeVolumeUnit(fd.get('unit')),
+    };
+    state.drafts.volume = { ...payload };
+    try {
+      showInlineError('volume-error', '');
+      const result = await runCalculation('volume', payload);
+      const panel = document.getElementById('volume-result-panel');
+      const stepsPanel = document.getElementById('volume-steps-panel');
+      if (panel) panel.innerHTML = renderInlineResultPanel(result, 'volume');
+      if (stepsPanel) stepsPanel.innerHTML = renderStepsBlock(result);
+    } catch (err) {
+      showInlineError('volume-error', err.message || 'Enter a non-negative volume value.');
+    }
+    return;
+  }
+
+  if (form.id === 'override-form') {
+    event.preventDefault();
+    const chemId = form.dataset.chemId;
+    const fd = new FormData(form);
+    const mw = Number(fd.get('molecular_weight'));
+    const nfRaw = String(fd.get('n_factor') || '').trim();
+    const nf = nfRaw === '' ? undefined : Number(nfRaw);
+
+    if (!Number.isFinite(mw) || mw <= 0) {
+      showToast('Molecular weight must be greater than 0.', 'error');
+      return;
+    }
+    if (nf !== undefined && (!Number.isFinite(nf) || nf <= 0)) {
+      showToast('n-factor must be greater than 0.', 'error');
+      return;
+    }
+
+    setChemicalOverride(chemId, { molecular_weight: mw, n_factor: nf });
+    showToast('Session override applied (verified DB record untouched)');
+    render();
+    return;
+  }
+
+  if (form.id === 'save-calc-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const title = String(fd.get('title') || '').trim();
+    const notes = String(fd.get('notes') || '').trim();
+    const alsoTemplate = form.querySelector('#save-as-template')?.checked;
+    const result = state.activeResult;
+    if (!result) {
+      closeModal();
+      return;
+    }
+    const { synced } = await saveCalculationToHistory(result, { title, notes });
+    if (alsoTemplate) {
+      await saveTemplateFromResult(result, title || 'Saved Template');
+    }
+    closeModal();
+    showToast(synced ? 'Saved to History & MySQL' : 'Saved locally to History (Offline)');
+    return;
+  }
+
+  if (form.id === 'add-chem-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const name = String(fd.get('name') || '').trim();
+    const formula = String(fd.get('formula') || '').trim();
+    const mw = Number(fd.get('molecular_weight'));
+    const nfRaw = String(fd.get('n_factor') || '').trim();
+    if (!name || !formula || !Number.isFinite(mw) || mw <= 0) {
+      showInlineError('add-chem-error', 'Please enter name, molecular formula, and molecular weight (> 0).');
+      return;
+    }
+    const { item, synced } = await addCustomChemical({
+      name,
+      short_name: fd.get('short_name'),
+      formula,
+      cas_number: fd.get('cas_number'),
+      category: fd.get('category') || 'Custom Reagents',
+      description: fd.get('description'),
+      molecular_weight: mw,
+      n_factor: nfRaw ? Number(nfRaw) : null,
+    });
+    closeModal();
+    showToast(synced ? `Added ${item.name} to MySQL` : `Added ${item.name} locally`);
+    render();
+    return;
+  }
+
+  if (form.id === 'edit-history-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    await updateHistoryEntry(form.dataset.id, {
+      title: String(fd.get('title') || '').trim(),
+      notes: String(fd.get('notes') || '').trim(),
+    });
+    closeModal();
+    showToast('History entry updated');
+    render();
+    return;
+  }
+
+  if (form.id === 'profile-form') {
+    event.preventDefault();
+    const fd = new FormData(form);
+    const researcherName = String(fd.get('researcherName') || '').trim() || 'Lab Researcher';
+    const researcherRole = String(fd.get('researcherRole') || '').trim() || 'Research Lab Workspace';
+    const defaultVolumeUnit = normalizeVolumeUnit(fd.get('defaultVolumeUnit'));
+    const apiBaseUrl = String(fd.get('apiBaseUrl') || '').trim();
+
+    if (apiBaseUrl && !/^https?:\/\//i.test(apiBaseUrl)) {
+      showToast('API Server URL must start with http:// or https://', 'error');
+      return;
+    }
+
+    const { synced } = await saveSettings({
+      researcherName,
+      researcherRole,
+      defaultVolumeUnit,
+      apiBaseUrl,
+    });
+    state.drafts.molarity.volume_unit = defaultVolumeUnit;
+    state.drafts.normality.volume_unit = defaultVolumeUnit;
+    showToast(synced ? 'Settings saved & synced to MySQL' : 'Settings saved locally');
+    render();
+  }
+});
+
+/* ---- Global live input handlers ---- */
+document.addEventListener('input', (event) => {
+  const target = event.target;
+
+  if (target.id === 'global-search-input' || target.id === 'home-search-input') {
+    const dropdownId = target.id === 'home-search-input' ? 'home-search-dropdown' : 'global-search-dropdown';
+    const dropdown = document.getElementById(dropdownId);
+    if (!dropdown) return;
+    const html = renderSearchDropdownHtml(target.value);
+    if (html) {
+      dropdown.innerHTML = html;
+      dropdown.hidden = false;
+    } else {
+      dropdown.innerHTML = '';
+      dropdown.hidden = true;
+    }
+    return;
+  }
+
+  if (target.id === 'picker-search-input') {
+    const q = target.value.trim().toLowerCase();
+    const container = document.getElementById('picker-results');
+    const targetCalc = container?.dataset.target || 'molarity';
+    const list = getAllChemicals().filter((c) => {
+      if (!q) return true;
+      return [c.name, c.short_name, c.formula, c.formula_display, c.cas_number, c.category]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+    if (container) container.innerHTML = renderPickerRows(list, targetCalc);
+    return;
+  }
+
+  if (target.id === 'db-search-input') {
+    state.filters.databaseSearch = target.value;
+    const filtered = filterChemicals(state);
+    const grid = document.getElementById('db-grid');
+    const label = document.getElementById('db-count-label');
+    if (grid) grid.innerHTML = renderChemicalCardsHtml(filtered);
+    if (label) label.textContent = `Showing ${filtered.length} of ${getAllChemicals().length} reagents`;
+    return;
+  }
+
+  if (target.id === 'history-search-input') {
+    state.filters.historySearch = target.value;
+    const container = document.getElementById('history-content');
+    if (container) container.innerHTML = renderHistoryListHtml(filterHistory(state));
+    return;
+  }
+
+  if (target.id === 'template-search-input') {
+    state.filters.templateSearch = target.value;
+    const q = target.value.trim().toLowerCase();
+    const filtered = state.templates.filter((t) =>
+      !q || [t.name, t.summary_text].join(' ').toLowerCase().includes(q)
+    );
+    const grid = document.getElementById('templates-grid');
+    if (grid) grid.innerHTML = renderTemplatesListHtml(filtered);
+    return;
+  }
+
+  // Contextual n-factor hint updates live while typing in Normality calculator
+  if (target.id === 'norm-name' || target.id === 'norm-formula' || target.id === 'norm-nfactor') {
+    const hintEl = document.getElementById('norm-nfactor-hint');
+    if (hintEl) {
+      const name = document.getElementById('norm-name')?.value || '';
+      const formula = document.getElementById('norm-formula')?.value || '';
+      const nf = document.getElementById('norm-nfactor')?.value || '';
+      hintEl.textContent = getNFactorHint(name, formula, nf);
+    }
+  }
+});
+
+/* ---- Instant Dark Mode toggle ---- */
+document.addEventListener('change', async (event) => {
+  if (event.target.id === 'dark-mode-toggle') {
+    const enabled = Boolean(event.target.checked);
+    await saveSettings({ darkMode: enabled });
+    showToast(enabled ? 'Dark mode enabled' : 'Light mode enabled');
+  }
+});
+
+/* ---- Keyboard accessibility ---- */
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    closeModal();
+    closeAllDropdowns();
+  }
+});
+
+/* ---- Boot ---- */
+window.addEventListener('hashchange', render);
+window.addEventListener('online', () => {
+  refreshBackendStatus({ syncData: true }).then(() => render());
+});
+window.addEventListener('offline', () => {
+  refreshBackendStatus({ syncData: false }).then(() => render());
+});
+
+(async function bootstrap() {
+  if (!window.location.hash) {
+    window.history.replaceState(null, '', '#/home');
+  }
+  await initStore();
+  render();
+})();

@@ -94,6 +94,26 @@ class Settings:
     database_url_raw: str = ""
     db_ssl: str = "auto"
     db_ssl_ca: str = ""
+    ai_provider: str = "auto"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    ai_rate_limit_per_min: int = 30
+    ai_timeout_seconds: int = 12
+
+    @property
+    def gemini_configured(self) -> bool:
+        """True when a non-empty Gemini API key is configured server-side."""
+        return bool(self.gemini_api_key.strip())
+
+    @property
+    def effective_ai_mode(self) -> str:
+        """Resolve active AI mode without ever exposing credentials."""
+        provider = (self.ai_provider or "auto").strip().lower()
+        if provider == "demo":
+            return "demo"
+        if provider in ("gemini", "auto") and self.gemini_configured:
+            return "gemini"
+        return "demo"
 
     @property
     def database_url(self) -> str:
@@ -158,4 +178,9 @@ def get_settings() -> Settings:
         database_url_raw=os.getenv("DATABASE_URL", "").strip(),
         db_ssl=os.getenv("DB_SSL", "auto").strip() or "auto",
         db_ssl_ca=os.getenv("DB_SSL_CA", "").strip(),
+        ai_provider=(os.getenv("AI_PROVIDER", "auto").strip().lower() or "auto"),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+        ai_rate_limit_per_min=max(1, _parse_int(os.getenv("AI_RATE_LIMIT_PER_MIN"), 30)),
+        ai_timeout_seconds=max(3, _parse_int(os.getenv("AI_TIMEOUT_SECONDS"), 12)),
     )

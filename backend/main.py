@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError
 
 from backend.config import FRONTEND_DIR, get_settings
-from backend.routers import calculators, chemicals, health, history, settings as settings_router, templates
+from backend.routers import ai, calculators, chemicals, health, history, settings as settings_router, templates
 from backend.routers._db_errors import db_unavailable_response
 
 # Ensure correct MIME types on Windows (Registry can map .js to text/plain).
@@ -111,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(history.router, prefix="/api")
     app.include_router(templates.router, prefix="/api")
     app.include_router(settings_router.router, prefix="/api")
+    app.include_router(ai.router, prefix="/api")
 
     @app.get("/", include_in_schema=False)
     def serve_index() -> FileResponse:
